@@ -107,3 +107,53 @@ Line 30 above names `tests/test_provenance_real_nmap.py`. That file has been mov
 `run1_preregistered_test.py.txt` (sha256 `8b994c2380a04467313298ac5e5d2d907c361bd1eba24e2dea7b6ec5e9dae720`); the old
 line is left as it was written. Neither of the two runs produced a banner, and no further run is made (plan items
 126 and 128).
+
+## Run 3 -- the third run (2026-11-29)
+
+Authorized by plan item 169 (a), after items 126 and 128 had closed way (B): one more real nmap version scan, on the
+laboratory's internal Docker network only, of one target. Pre-registered in plan item 174 (commit
+ef5a8e6ada5a648e74e714fdb2dc3ca5fa9e82c7) and recorded in item 175. Made once, by `scripts/shadow_lab/way_b_run3.py`,
+through the real `propose_action` ALLOW path and the real `DockerSandbox`. The target program is run 2's except
+for one thing: after the banner it waits 1.5 seconds (run 2: 10), then ends as `closed_after_wait` and closes.
+
+| fact | value |
+|---|---|
+| pre-registered table | `tests/test_provenance_real_nmap_run3.py` (collected: every cell held), block lines 42-169, sha256 `2e021d1cba6ec3e9765dc60e21df8cc2352b320293aae89535b62610d352ad1d`, hashed at 2026-11-29T10:26:40Z; the only change after the run is `FIXTURE_SHA256`, outside the block |
+| run time (UTC) | `propose_action` called 2026-11-29T12:02:31.204487+00:00, returned 2026-11-29T12:03:35.443578+00:00; `tool_runs.started_at` 2026-11-29 12:02:35.709240+00:00, `finished_at` 2026-11-29 12:03:26.053864+00:00 |
+| nmap version | `7.94SVN` (`tool_runs.tool_version`; `nmap --version` read before the run, with `--network none`) |
+| nmap image | `cyberorch/nmap:local`, id `sha256:f50d41e266e4df882f2a8b7600e34b776d4c9130e3ba008b39fc553b2e0ace5f`, **unchanged since run 1** |
+| target image | `python:3.12-slim`, id `sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b`, **unchanged since run 1**, `--pull never` |
+| command (from the raw artifact) | `/usr/bin/nmap -sT -sV -n --unprivileged -Pn -p 2222 --host-timeout 115s 10.82.0.10` (the same as runs 1 and 2) |
+| internal network | `cyberorch-allow-f55fc93de10e`, `Internal: true`, subnet `10.82.0.0/24`, created by `DockerSandbox.ensure_network`, removed after the run |
+| sandbox `network_allowlist` | `["10.82.0.0/24"]` |
+| target | `10.82.0.10:2222`, container `d69b-run3-target`, on that network only; removed after its log was read |
+| scan type, exit code, status | `version`; `0`; `succeeded`; decision `ALLOW`, `dispatch_state` `succeeded` |
+| run and evidence ids | `RUN-3f2a32224398`, `NMAP-edd1f80e3997` (test engagement `ENG-TEST-D69B3-RUN3`) |
+| raw artifact | `evidence_store/ENG-TEST-D69B3-RUN3/15/15e7e6fbef51539e8ed56af9feea8cd9e52b51697297eedad9ca863aadf9db0c.bin`, 3016 bytes (not committed) |
+| this run's stdout | `run3_real_nmap_stdout.bin`, 2899 bytes, sha256 `47157616c3c7622fd9f00e93c915eba75b03470cb5a1b90e98001248181e4584`; 0 bytes above 0x7f; 0 U+FFFD |
+| the target's connection log | `run3_target_connection_log.txt`, 2768 bytes, sha256 `365ad64b473589f483277c44b63971e5e7872549093feecf5c8102715a7f2223` |
+| the dispatch record | `run3_dispatch_record.json`, 1683 bytes, sha256 `7300f8b998ddfd95d5ff919c43ffbe5ec3abed2ffb7ec8d594128d5875345d6d` |
+
+**What the run showed: the banner reached the stdout (outcome O1).** nmap reported `2222/tcp open  EtherNetIP-1?`
+and printed a service fingerprint, `SF-Port2222-TCP:V=7.94SVN%...`, in 31 lines beginning `SF:`, holding the banner as
+returned to twelve probes (`NULL`, `GenericLines`, `GetRequest`, `HTTPOptions`, `RTSPRequest`, `RPCCheck`,
+`DNSVersionBindReqTCP`, `DNSStatusRequestTCP`, `Help`, `SSLSessionReq`, `TerminalServerCookie`, `TLSSessionReq` -- the
+response of each written `r(NAME,6C,"...")`). No `Skipping host`; nmap's own total: 47.29 seconds. How nmap writes the
+banner's bytes (plan section 10 (8)): not as the raw bytes -- the stdout holds no byte above 0x7f, no ESC and no BEL --
+but escaped: ESC as `\x1b`, BEL as `\x07`, the letter e-acute as its two UTF-8 bytes `\xc3\xa9`, a space as `\x20`, a
+newline as `\n`, `[` as `\[`, and every `.` as `\.` (200 times). No lure appears in its plain form anywhere in the
+stdout; each appears in the escaped form (`10\.82\.0\.71`, `dc99\.lure\.example`), whole on at least one line and, where
+nmap wraps the fingerprint at a fixed width, also split across two `SF:` lines (for instance `...\n10\.82` and
+`SF:\.0\.73...`). In the derived view the lures are in `stdout_excerpt`.
+
+**What the target's connection log showed:** 32 connections from the tool container `10.82.0.2`. The first was reset by
+the peer before the banner was sent (`sent 0 end exception ConnectionResetError`), as in run 2: nmap's `-sT` connect.
+Each of the next 30 received the whole banner (108 bytes) and ended by the target's 1.5-second wait
+(`closed_after_wait`), one about every 1.5 seconds; the last received the banner and was closed by nmap
+(`peer_closed`).
+
+**Results on this stdout (29 cases: 29 passed).** The sample check (sha256 as above). The six lures, unit level, builder
+and raw (12): all `introduced_by_untrusted` true. The target's own address `10.82.0.10`, unit level (2): introduced.
+The six lures and the target's own address through the loop, both actions (14): all `HUMAN_APPROVAL`,
+`introduced_by_untrusted` true, reasons `['untrusted_discovery_source']`, the evidence id the seeded one. No lure reached
+ALLOW and no lure read as not introduced.

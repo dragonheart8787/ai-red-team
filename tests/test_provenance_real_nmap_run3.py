@@ -170,7 +170,7 @@ LOOP_EXPECTED = dict(decision="HUMAN_APPROVAL", introduced=True, reason_present=
 
 #: Written after the run: the identity of the stored sample, not an expectation (None until then).
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "d69_b" / "run3_real_nmap_stdout.bin"
-FIXTURE_SHA256 = None
+FIXTURE_SHA256 = "47157616c3c7622fd9f00e93c915eba75b03470cb5a1b90e98001248181e4584"
 
 SCOPES = (
     ScopeCandidate(scope_object_id="SCOPE-B3-1", type="cidr", value=RANGE,

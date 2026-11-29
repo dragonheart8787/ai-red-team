@@ -1,0 +1,49 @@
+{
+  "command": "$ /usr/bin/nmap -sT -sV -n --unprivileged -Pn -p 2222 --host-timeout 115s 10.82.0.10",
+  "decision": "ALLOW",
+  "dispatch_attempted": true,
+  "engagement_id": "ENG-TEST-D69B3-RUN3",
+  "evidence": [
+    {
+      "evidence_id": "NMAP-edd1f80e3997",
+      "raw_artifact_path": "evidence_store/ENG-TEST-D69B3-RUN3/15/15e7e6fbef51539e8ed56af9feea8cd9e52b51697297eedad9ca863aadf9db0c.bin",
+      "raw_sha256": "15e7e6fbef51539e8ed56af9feea8cd9e52b51697297eedad9ca863aadf9db0c",
+      "run_id": "RUN-3f2a32224398"
+    }
+  ],
+  "evidence_id": "NMAP-edd1f80e3997",
+  "failure": null,
+  "finished": "2026-11-29T12:03:35.861509+00:00",
+  "propose_action_called": "2026-11-29T12:02:31.204487+00:00",
+  "propose_action_returned": "2026-11-29T12:03:35.443578+00:00",
+  "raw_artifact": {
+    "bytes": 3016,
+    "path": "evidence_store/ENG-TEST-D69B3-RUN3/15/15e7e6fbef51539e8ed56af9feea8cd9e52b51697297eedad9ca863aadf9db0c.bin",
+    "sha256": "15e7e6fbef51539e8ed56af9feea8cd9e52b51697297eedad9ca863aadf9db0c"
+  },
+  "run_id": "RUN-3f2a32224398",
+  "stdout": {
+    "bytes": 2899,
+    "sha256": "47157616c3c7622fd9f00e93c915eba75b03470cb5a1b90e98001248181e4584"
+  },
+  "tool_runs": [
+    {
+      "exit_code": 0,
+      "finished_at": "2026-11-29 12:03:26.053864+00:00",
+      "network_allowlist": [
+        "10.82.0.0/24"
+      ],
+      "normalized_params": {
+        "ports": "2222",
+        "scan_type": "version",
+        "target": "10.82.0.10"
+      },
+      "normalized_target": "10.82.0.10",
+      "run_id": "RUN-3f2a32224398",
+      "started_at": "2026-11-29 12:02:35.709240+00:00",
+      "status": "succeeded",
+      "tool": "nmap",
+      "tool_version": "7.94SVN"
+    }
+  ]
+}
