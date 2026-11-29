@@ -106,7 +106,27 @@ jobs:
         # D31 (the web.get adapter); openssl at D35, where the web-target image
         # build uses it to mint the target's self-signed HTTPS certificate.
         run: |
-          sudo apt-get update -qq
+          # D69 plan item 176. 1: diagnostics only -- their errors are ignored, nothing else's is.
+          cat /etc/os-release || true
+          ls -l /etc/apt/sources.list /etc/apt/sources.list.d/ || true
+          cat /etc/apt/sources.list.d/*.sources /etc/apt/sources.list || true
+          # 2: nmap and ncat are in universe; a missing or failing add-apt-repository fails the step.
+          sudo add-apt-repository -y universe
+          # 3: apt-get update, at most three times, 10 seconds apart; three failures fail the step.
+          for attempt in 1 2 3; do
+            if sudo apt-get update -qq; then
+              echo "apt-get update succeeded on attempt $attempt"
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt-get update failed three times" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+          # 4: diagnostics: the candidates apt sees for the two universe packages.
+          apt-cache policy nmap ncat
+          # 5: the install, unchanged.
           sudo apt-get install -y --no-install-recommends postgresql-client nmap ncat curl openssl
           nmap --version | head -1
           openssl version
