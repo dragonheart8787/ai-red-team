@@ -485,6 +485,8 @@ real engagement (Real). No value is filled in.
 Rows: 33. Rows marked **NO** or **Partly**: R1, R2, R4, R7, R10, R11, R12, R15, R16, R17, R18, R19, R20, R21, R22,
 R24, R25, R27, R28, R30 (twenty). R29 is [N].
 
+[2026-11-29 review layer, under the owner's standing delegation; the owner may veto] Note: R25 is answered for nmap 7.94SVN's service fingerprint by plan item 175; other output forms and versions are not (plan item 177).
+
 ## 4. Stages
 
 Each stage needs the owner's authorization for the kinds of work listed: documents only (Doc), code (Code), schema
