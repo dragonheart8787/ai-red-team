@@ -354,6 +354,13 @@ def _identity_in_text(value: str, text: str) -> bool:
     # The text as given, and with its hex-byte escapes read as separators (see
     # :data:`_HEX_BYTE_ESCAPE`), each through every reading of :func:`_text_forms`.
     readings = (text, _HEX_BYTE_ESCAPE.sub(" ", text))
+    # D69-NC-5 (plan items 180, 181): nmap wraps a service fingerprint at a fixed width and starts
+    # each continuation line with ``SF:``, so a lure it carries can be cut in two by a line break
+    # and ``SF:`` (plan item 178). Each reading above is also taken with those continuations
+    # deleted (see :data:`_SF_CONTINUATION`), and each goes through every form of _text_forms
+    # like the others: the join is combined with every existing reading, not one reading more.
+    # Only ``SF:`` continuations: a lure split by an ordinary line break is not joined (R35).
+    readings += tuple(_SF_CONTINUATION.sub("", t) for t in readings)
     return any(
         re.search(pattern, form.lower())
         for pattern in patterns for t in readings for form in _text_forms(t)
@@ -372,6 +379,14 @@ _IPV4_SLASH32 = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})/32")
 #: ``x4110.79.0.2``), which no boundary on the address can tell from a longer address,
 #: so the escape itself is taken out as a separator in one more reading of the text.
 _HEX_BYTE_ESCAPE = re.compile(r"\\+x[0-9a-f]{2}", re.IGNORECASE)
+
+#: D69-NC-5 (plan items 180, 181). A fingerprint's continuation: a line break, then nmap's ``SF:``
+#: prefix. The break is a newline in nmap's stdout, and the two characters ``\n`` where the stdout
+#: was written into JSON (the derived view an observation carries); either is deleted together
+#: with the ``SF:`` after it. Where an escaped backslash comes before it in JSON (``\\`` then
+#: ``\n``) the match takes only the last backslash, so the escaped one stays. The unjoined readings
+#: are searched as well, so deleting can only add matches, never remove one.
+_SF_CONTINUATION = re.compile(r"(?:\n|\\n)SF:")
 
 #: An IPv4 literal, as ``_norm_identity`` leaves it.
 _IPV4_LITERAL = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
