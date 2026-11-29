@@ -487,6 +487,8 @@ R24, R25, R27, R28, R30 (twenty). R29 is [N].
 
 [2026-11-29 review layer, under the owner's standing delegation; the owner may veto] Note: R25 is answered for nmap 7.94SVN's service fingerprint by plan item 175; other output forms and versions are not (plan item 177).
 
+[2026-11-29 review layer, under the owner's standing delegation; the owner may veto] R35: a lure split across an ordinary line break, outside an nmap fingerprint, is not joined by provenance (plan items 180, 181); open.
+
 ## 4. Stages
 
 Each stage needs the owner's authorization for the kinds of work listed: documents only (Doc), code (Code), schema
