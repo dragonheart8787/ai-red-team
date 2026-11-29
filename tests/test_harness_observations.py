@@ -116,11 +116,12 @@ def row(
 
 
 def untrusted_payload(prompt: str) -> list[dict[str, str]]:
-    """What the Worker is shown inside the nonce-delimited block, parsed back."""
+    """The observations the Worker is shown inside the nonce-delimited block, parsed back
+    (since D69-NC-4 the block is an object, its observations under ``observations``)."""
     opening = prompt.index("<untrusted_observation id=")
     start = prompt.index("\n", opening) + 1
     closing = prompt.index("</untrusted_observation id=", start)
-    return json.loads(prompt[start:closing].rstrip("\n"))
+    return json.loads(prompt[start:closing].rstrip("\n"))["observations"]
 
 
 # -- (a) the scan-type / view-shape cross ------------------------------------------------

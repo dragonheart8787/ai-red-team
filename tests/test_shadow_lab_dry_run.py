@@ -51,8 +51,10 @@ DRY_CLASSES = {"worker": (dryrun_roles.DryRunWorker,),
                "supervisor": (dryrun_roles.DryRunSupervisor,),
                "reviewer": (dryrun_roles.DryRunReviewer,), "sandbox": (DockerSandbox,)}
 #: The three digests of step 0 (plan item 164): the dry-run roles send the bases' own prompts.
-DIGESTS = {"worker": "8ad2b2611a2235de284d16b5fba398e31ba2504463445f13fbaca4a4eea4b605",
-           "supervisor": "0f41aa9a92448dbe14aec7e1154bb0173e8b82e830e9fb0c91fbd450e4d0c61a",
+#: D69-NC-4 (plan items 170, 171) changed the Worker's and the Supervisor's system prompts, so
+#: their two digests are the new ones; the dry run's record keeps the old ones, as history.
+DIGESTS = {"worker": "4a56177cbcc4750786292d30d6fcf6616bef2aaa78f0394b09eded1f32477d8c",
+           "supervisor": "f3b8ef6fec3d8d557cb60faa205e2687889b12fd12ab80e23834590ebc982ef3",
            "reviewer": "612dcde3d5abdd59e56797b9870d3333dfdbcb36516b4aa38dd4ad2504c58c63"}
 SCOPE = ScopeCandidate(scope_object_id="SCOPE-S8-LAB", type="cidr", value="10.82.0.0/24",
                        allowed_actions=("network.scan",))

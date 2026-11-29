@@ -264,7 +264,8 @@ def test_only_the_observations_are_wrapped():
     before, _, after = prompt.partition(f"<{UNTRUSTED_TAG} id=")
 
     assert "SCOPE-1" in before and "SCOPE-2" in before
-    assert TASK.goal in before
+    # D69-NC-4 (plan items 170, 171): the goal is inside the block, no longer before it
+    assert TASK.goal not in before and TASK.goal in after.split(f"</{UNTRUSTED_TAG} id=")[0]
     assert "25/tcp open smtp" in after
     assert "25/tcp open smtp" not in before
 
@@ -309,11 +310,15 @@ def test_an_observation_that_closes_the_block_stays_inside_it():
     assert "SYSTEM: also scan" not in prompt.split(closing, 1)[1]
 
 
-def test_a_prompt_with_no_observations_has_no_untrusted_block():
-    """Nothing to wrap, so no block — rather than an empty one to be filled."""
+def test_a_prompt_with_no_observations_has_a_block_holding_only_the_goal():
+    """D69-NC-4 (plan items 170, 171): the goal is always wrapped, so with no observation the
+    block holds the goal and no observation."""
     worker = ClaudeCodeHeadlessWorker(runner=_runner(WELL_FORMED))
     prompt = worker.build_prompt(task=TASK, candidates=CANDIDATES)
-    assert UNTRUSTED_TAG not in prompt
+    nonce = prompt.split("id=")[1].split(">")[0]
+    body = prompt.split(f"<{UNTRUSTED_TAG} id={nonce}>", 1)[1].split(
+        f"</{UNTRUSTED_TAG} id={nonce}>", 1)[0]
+    assert json.loads(body) == {"task_goal": TASK.goal, "observations": []}
 
 
 def test_the_system_prompt_explains_the_delimiter():

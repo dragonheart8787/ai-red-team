@@ -347,7 +347,9 @@ def test_only_findings_and_evidence_are_wrapped():
     # Trusted: the objective, the scope objects, both ledgers.
     assert "Enumerate exposed services" in before
     assert "10.79.0.0/24" in before
-    assert "Sweep the lab range" in before          # task ledger
+    # D69-NC-4 (plan items 170, 171): the ledger's goal is inside the block; its task_id is not
+    assert "Sweep the lab range" in inside and "Sweep the lab range" not in before
+    assert "TASK-1" in before                       # task ledger
     assert "target_not_covered_by_scope_object" in before   # decision ledger
     assert "203.0.113.77" in before                 # a canonical target, not prose
 
