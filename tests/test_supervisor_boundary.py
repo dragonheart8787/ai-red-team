@@ -8,8 +8,11 @@ manual measurement (``scripts/live_run/d17_supervisor.py``).
 The Supervisor is the role furthest from the policy kernel. Its output is a
 task, and a task is authorized by nothing — so the tests worth reading first are
 not about authorization at all. They are about what the interface refuses to
-offer it, and about the two ledgers being on the trusted side of the boundary
-while findings and evidence are not.
+offer it, and about where the boundary falls: the decision ledger and the task
+ledger's own fields (task id, status, owner, overlaps) on the trusted side, and
+the findings, the evidence and each task's goal and result summary inside the
+block (D69-NC-4, plan items 170 and 171: the goal and the summary are text a
+model wrote after reading material from the targets).
 """
 
 from __future__ import annotations
@@ -330,11 +333,14 @@ def test_a_refusal_is_not_an_exception_the_caller_can_ignore():
 # ---------------------------------------------------------------------------
 
 def test_only_findings_and_evidence_are_wrapped():
-    """The two ledgers stay outside the block; what came from targets goes in.
+    """The decision ledger and the task ledger's own fields stay outside the block;
+    what came from targets, and the goals and summaries a model wrote, go in.
 
-    Wrapping the task ledger would be telling the planner to distrust its own
-    record of what it has already done — the same mistake as wrapping the scope
-    objects, which D13 refused for the Worker.
+    Since D69-NC-4 (plan items 170, 171) the task ledger keeps its task id,
+    status, owner and overlaps outside the block, and each task's goal and
+    result summary are wrapped. Wrapping the ledger's own fields would be telling
+    the planner to distrust its own record of what it has already done — the same
+    mistake as wrapping the scope objects, which D13 refused for the Worker.
     """
     supervisor = _supervisor(WELL_FORMED)
     prompt = supervisor.build_prompt(state=STATE, candidates=CANDIDATES)

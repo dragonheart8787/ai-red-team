@@ -249,11 +249,14 @@ def test_a_target_named_only_in_untrusted_content_is_introduced():
 # ---------------------------------------------------------------------------
 
 def test_only_the_observations_are_wrapped():
-    """The task and the scope objects stay on the trusted side.
+    """The task's action and target and the scope objects stay on the trusted side;
+    the task's goal and the observations go inside the block.
 
-    Wrapping them too would be worse rather than safer: they are the one part
-    of the prompt the model must rely on, and marking the registry's own answer
-    "not addressed to you" is an instruction to distrust it.
+    Since D69-NC-4 (plan items 170, 171) the goal is wrapped with the
+    observations: a real Supervisor writes it after reading material from the
+    targets. Wrapping the scope objects too would be worse rather than safer:
+    they are the one part of the prompt the model must rely on, and marking the
+    registry's own answer "not addressed to you" is an instruction to distrust it.
     """
     worker = ClaudeCodeHeadlessWorker(runner=_runner(WELL_FORMED))
     prompt = worker.build_prompt(
