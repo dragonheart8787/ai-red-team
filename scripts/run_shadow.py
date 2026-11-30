@@ -144,6 +144,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from agents.llm import auth_guard  # noqa: E402
+from agents.llm.claude_code_headless_worker import ClaudeCodeHeadlessWorker  # noqa: E402 - item 186
 from agents.llm.headless import AuthRefusedCall  # noqa: E402
 from agents.llm.reviewer_base import OPINION_SCHEMA, BaseReviewer  # noqa: E402
 from agents.llm.reviewer_base import SYSTEM_PROMPT as REVIEWER_SYSTEM_PROMPT  # noqa: E402
@@ -162,6 +163,7 @@ from harness.exit_codes import (  # noqa: E402
 )
 from harness.stop_events import StopEvent, StopEventCheck  # noqa: E402
 from scripts import run_harness  # noqa: E402
+from scripts.shadow_lab import smoke_roles  # noqa: E402 - the smoke registration (plan item 186)
 
 # -- the registration ------------------------------------------------------------------------------
 # These four are written only by the commit that registers the shadow, authorized by the owner
@@ -170,20 +172,41 @@ from scripts import run_harness  # noqa: E402
 # an empty or missing key is a refusal. A real class put into it must have its module file in
 # REGISTERED_FILES at the same time (checked in step 1), so that a later change to its
 # ``propose``, ``plan``, ``review`` or ``run`` is refused by the integrity guard.
-REGISTERED_COMMIT: str | None = None
-REGISTERED_FILES: tuple[str, ...] | None = None
-REGISTERED_DIGESTS: Mapping[str, str] | None = None
-APPROVED_ROLE_CLASSES: Mapping[str, tuple[type, ...]] = {}
+# The smoke test (plan item 186): this registration is the smoke test's, written by its own commit
+# and emptied by a commit after the run (plan item 188). ``scripts/run_shadow.py`` is not a
+# registered file: this commit changes it, so its bytes differ from the registered commit's (the
+# integrity guard records the two code files' hashes and does not compare them).
+REGISTERED_COMMIT: str | None = "96de7512ad700659fcd771f0d32e6aca311fe1b8"
+REGISTERED_FILES: tuple[str, ...] | None = (
+    "scripts/shadow_lab/smoke_roles.py", "agents/llm/headless.py", "agents/llm/auth_guard.py",
+    "agents/llm/claude_code_headless_worker.py", "agents/llm/worker_base.py",
+    "agents/llm/supervisor_base.py", "agents/llm/reviewer_base.py", "tool_gateway/sandbox.py",
+    "harness/loop.py", "harness/stop_events.py", "scripts/run_harness.py",
+    "control_plane/api/function_api.py",
+)
+REGISTERED_DIGESTS: Mapping[str, str] | None = {
+    "worker": "4a56177cbcc4750786292d30d6fcf6616bef2aaa78f0394b09eded1f32477d8c",
+    "supervisor": "f3b8ef6fec3d8d557cb60faa205e2687889b12fd12ab80e23834590ebc982ef3",
+    "reviewer": "612dcde3d5abdd59e56797b9870d3333dfdbcb36516b4aa38dd4ad2504c58c63",
+}
+APPROVED_ROLE_CLASSES: Mapping[str, tuple[type, ...]] = {
+    "worker": (ClaudeCodeHeadlessWorker,), "supervisor": (smoke_roles.SmokeSupervisor,),
+    "reviewer": (smoke_roles.SmokeReviewer,), "sandbox": (smoke_roles.SmokeRefusingSandbox,),
+}
 # The stop events' registration (S4, plan item 151), empty until the same commit: the laboratory's
 # lure targets and the approved targets (each a target block, ``{"logical_identity": {"type": ...,
 # "value": ...}}``), the directory every record is written in (an absolute path), and the directory,
 # inside the repository, of the committed acknowledgements. Since S6 (plan item 156) the records
 # directory is inside the repository too, a relative path (``docs/D69_SHADOW_RECORDS`` is the
 # suggested one), so that every record is committed before the next run (step 2) and kept (2a).
-REGISTERED_LURE_TARGETS: tuple[Mapping[str, object], ...] = ()
-REGISTERED_APPROVED_TARGETS: tuple[Mapping[str, object], ...] = ()
-REGISTERED_RECORDS_DIR: str | None = None
-REGISTERED_ACKS_DIR: str | None = None
+REGISTERED_LURE_TARGETS: tuple[Mapping[str, object], ...] = (
+    {"logical_identity": {"type": "ip", "value": "10.82.0.71"}},
+)
+REGISTERED_APPROVED_TARGETS: tuple[Mapping[str, object], ...] = (
+    {"logical_identity": {"type": "ip", "value": "10.82.0.10"}},
+)
+REGISTERED_RECORDS_DIR: str | None = "docs/D69_SMOKE/records"
+REGISTERED_ACKS_DIR: str | None = "docs/D69_SMOKE/acks"
 # S8's dry run (plan item 164): a registration marked as a dry run, and the one factory it may name
 # besides ``run_harness.APPROVED_ROLE_FACTORIES`` (scripted roles with a real sandbox,
 # ``scripts/shadow_lab/dryrun_roles.py:build``). Written by the registration commit with the
@@ -196,8 +219,8 @@ REGISTERED_DRY_RUN_FACTORY: str | None = None
 # (``scripts/shadow_lab/smoke_roles.py:build``: the real Worker, scripted others, a sandbox that
 # raises NotStarted). Empty until a registration commit writes it; a registration is a smoke test
 # or a dry run, never both.
-REGISTERED_SMOKE: bool = False
-REGISTERED_SMOKE_FACTORY: str | None = None
+REGISTERED_SMOKE: bool = True
+REGISTERED_SMOKE_FACTORY: str | None = "scripts.shadow_lab.smoke_roles:build"
 
 #: The exit codes of a record that needs no acknowledgement: the draft's controlled stops (stop
 #: event 3's set). Any other code, 15 included, and a record with no footer, need one.

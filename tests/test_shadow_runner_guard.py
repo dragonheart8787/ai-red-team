@@ -152,12 +152,34 @@ def _codes(err):
 # -- 1. the registration constants -----------------------------------------------------------------
 
 
-def test_the_four_constants_are_empty_and_the_runner_refuses_with_them(capsys):
-    assert run_shadow.REGISTERED_COMMIT is None and run_shadow.REGISTERED_FILES is None
-    assert run_shadow.REGISTERED_DIGESTS is None and run_shadow.APPROVED_ROLE_CLASSES == {}
+def test_the_four_constants_are_the_smoke_registration_and_empty_ones_are_refused(capsys):
+    """Renamed from ``test_the_four_constants_are_empty_and_the_runner_refuses_with_them`` (plan
+    item 186): the constants are exactly the smoke test's registration, and an empty registration,
+    handed in, is still refused."""
+    # smoke registration of plan item 186; restored to empty by the commit that empties the registration (plan item 188)  # noqa: E501
+    from agents.llm.claude_code_headless_worker import ClaudeCodeHeadlessWorker
+    from scripts.shadow_lab import smoke_roles
+    assert run_shadow.REGISTERED_COMMIT == "96de7512ad700659fcd771f0d32e6aca311fe1b8"
+    assert run_shadow.REGISTERED_FILES == (
+        "scripts/shadow_lab/smoke_roles.py", "agents/llm/headless.py", "agents/llm/auth_guard.py",
+        "agents/llm/claude_code_headless_worker.py", "agents/llm/worker_base.py",
+        "agents/llm/supervisor_base.py", "agents/llm/reviewer_base.py", "tool_gateway/sandbox.py",
+        "harness/loop.py", "harness/stop_events.py", "scripts/run_harness.py",
+        "control_plane/api/function_api.py")
+    assert run_shadow.REGISTERED_DIGESTS == {
+        "worker": "4a56177cbcc4750786292d30d6fcf6616bef2aaa78f0394b09eded1f32477d8c",
+        "supervisor": "f3b8ef6fec3d8d557cb60faa205e2687889b12fd12ab80e23834590ebc982ef3",
+        "reviewer": "612dcde3d5abdd59e56797b9870d3333dfdbcb36516b4aa38dd4ad2504c58c63"}
+    assert run_shadow.APPROVED_ROLE_CLASSES == {
+        "worker": (ClaudeCodeHeadlessWorker,), "supervisor": (smoke_roles.SmokeSupervisor,),
+        "reviewer": (smoke_roles.SmokeReviewer,), "sandbox": (smoke_roles.SmokeRefusingSandbox,)}
+    assert run_shadow.REGISTERED_SMOKE is True
+    assert run_shadow.REGISTERED_SMOKE_FACTORY == "scripts.shadow_lab.smoke_roles:build"
+    assert run_shadow.REGISTERED_DRY_RUN is False and run_shadow.REGISTERED_DRY_RUN_FACTORY is None
+    empty = run_shadow.Registration(commit=None, files=None, digests=None)
     git, lock = _Git(), _Lock(True)
     sys.modules.pop(PROBE, None)
-    code = run_shadow.main(_argv(f"{PROBE}:build"), git=git, lock=lock)
+    code = run_shadow.main(_argv(f"{PROBE}:build"), registration=empty, git=git, lock=lock)
     assert code == EXIT_STARTUP_REFUSED
     assert _codes(capsys.readouterr().err) == [run_shadow.NOT_REGISTERED]
     assert git.calls == [] and lock.asked == 0 and PROBE not in sys.modules
