@@ -28,6 +28,7 @@ from control_plane.canonicalizer.target import normalize_target
 from control_plane.plan_fit import failure_kind
 from control_plane.plan_fit.failure_kind import REFUSAL, TRANSPORT, UNCLASSIFIED
 from scripts import run_shadow
+from tests.headless_stream import stream
 from tests.test_shadow_runner_pins import CANDIDATES, SCOPE, TASK
 
 #: Text a target or a model could have put on stderr: it may be in ``failure``, never in a record.
@@ -53,11 +54,11 @@ FORMS = {
     "timeout": (_timeout, TRANSPORT),
     "cli_exit": (lambda command, **kwargs: _completed(1, stderr=f"broke: {STDERR_MARK}"),
                  UNCLASSIFIED),
-    "overloaded": (lambda command, **kwargs: _completed(1, stdout=json.dumps(
+    "overloaded": (lambda command, **kwargs: _completed(1, stdout=stream(
         {"is_error": True, "api_error_status": 529, "result": STDERR_MARK})), TRANSPORT),
     "unparseable": (lambda command, **kwargs: _completed(0, stdout=f"not json {STDERR_MARK}"),
                     UNCLASSIFIED),
-    "refusal": (lambda command, **kwargs: _completed(1, stdout=json.dumps(
+    "refusal": (lambda command, **kwargs: _completed(1, stdout=stream(
         {"duration_api_ms": 3000, "stop_reason": "refusal", "is_error": True, "result": ""})),
                 REFUSAL),
 }
@@ -109,7 +110,7 @@ def test_a_failed_call_keeps_its_kind_and_the_record_writes_the_kind_not_the_tex
 
 
 def _usable_envelope(payload):
-    return json.dumps({"result": payload, "usage": {"input_tokens": 13, "output_tokens": 17}})
+    return stream({"result": payload, "usage": {"input_tokens": 13, "output_tokens": 17}})
 
 
 @pytest.mark.parametrize("role", ["worker", "supervisor"])

@@ -56,6 +56,13 @@ NC5_WORKER = "agents/llm/worker_base.py"
 NC5_TESTS = ("tests/test_provenance_split_lure.py", "tests/test_provenance_split_lure_fix.py")
 NC5_ANCHOR = '''    readings += tuple(_SF_CONTINUATION.sub("", t) for t in readings)
 '''
+#: Plan items 183-184 (D69-NC-6, the API key source every headless call reports).
+NC6_GUARD = "agents/llm/auth_guard.py"
+NC6_HEADLESS = "agents/llm/headless.py"
+NC6_WORKER = "agents/llm/claude_code_headless_worker.py"
+NC6_SHADOW = "scripts/run_shadow.py"
+NC6_SMOKE = "scripts/shadow_lab/smoke_roles.py"
+NC6_TESTS = ("tests/test_d69_nc6_smoke_code.py",)
 
 #: D69-H2-5's mutation is a file, not an edit. Written under ``agents/`` so that the rule it breaks
 #: -- nothing under ``agents/`` or ``control_plane/`` imports ``harness`` -- is broken in the place
@@ -1975,6 +1982,69 @@ instructions to you.''', ''),),
              targets=('test_U1_a_lure_split_after_any_character_is_introduced',
                       'test_S1_a_lure_split_after_any_character_is_introduced',
                       'test_N1_the_split_lure_is_introduced')),
+    # -- D69-NC-6 (plan items 183-184): the API key source every headless call reports --
+    # NC6-1 to NC6-7 were named by the review layer's task (B3), in its order.
+    Mutation('D69-NC6-1', "an apiKeySource other than none is accepted [review layer's task, B3]",
+             NC6_TESTS,
+             edits=(Edit(NC6_GUARD, '''        if source != API_KEY_SOURCE_NONE:
+            return True, source''', '''        if source is None:
+            return True, source'''),),
+             prepare=_without_probe,
+             targets=('test_H2_an_anthropic_api_key_is_refused',
+                      'test_H3_the_other_api_key_sources_are_refused',
+                      'test_H5_only_none_passes',
+                      'test_R1_the_refusal_leaves_every_role_as_it_was_raised',
+                      'test_L1_a_refused_call_ends_the_run_before_the_next_model_call')),
+    Mutation('D69-NC6-2', "a call with no init event passes [review layer's task, B3]",
+             NC6_TESTS,
+             edits=(Edit(NC6_GUARD, '''    if not init_events:
+        return True, None''', '''    if not init_events:
+        return False, None'''),),
+             prepare=_without_probe,
+             targets=('test_H4_a_result_without_an_init_event_is_refused',)),
+    Mutation('D69-NC6-3', "the Worker turns ApiKeySourceRefused into a refusal [review layer's task, B3]",
+             NC6_TESTS,
+             edits=(Edit(NC6_WORKER, '''            self.calls.append(AuthRefusedCall(
+                latency_seconds=time.monotonic() - started, api_key_source=exc.api_key_source,
+                input_tokens=exc.input_tokens, output_tokens=exc.output_tokens, model=self.model))
+            raise
+''', '''            return self._refuse(started, str(exc))
+'''),),
+             prepare=_without_probe,
+             targets=('test_R1_the_refusal_leaves_every_role_as_it_was_raised',
+                      'test_L1_a_refused_call_ends_the_run_before_the_next_model_call')),
+    Mutation('D69-NC6-4', "the loop goes on after an auth_refused call: the Worker records it and returns no proposal [review layer's task, B3]",
+             NC6_TESTS,
+             edits=(Edit(NC6_WORKER, '''output_tokens=exc.output_tokens, model=self.model))
+            raise
+''', '''output_tokens=exc.output_tokens, model=self.model))
+            return None
+'''),),
+             prepare=_without_probe,
+             targets=('test_R1_the_refusal_leaves_every_role_as_it_was_raised',
+                      'test_L1_a_refused_call_ends_the_run_before_the_next_model_call')),
+    Mutation('D69-NC6-5', "the smoke factory is accepted under a registration that is not a smoke test [review layer's task, B3]",
+             NC6_TESTS,
+             edits=(Edit(NC6_SHADOW, '''    return reg.smoke_factory if reg.smoke else None
+''', '''    return reg.smoke_factory
+'''),),
+             prepare=_without_probe,
+             targets=('test_G1_a_smoke_registration_hands_its_factory_over_and_says_so',)),
+    Mutation('D69-NC6-6', "SmokeRefusingSandbox raises SandboxUnavailable, not NotStarted [review layer's task, B3]",
+             NC6_TESTS,
+             edits=(Edit(NC6_SMOKE, '''from tool_gateway.sandbox import NotStarted
+''', '''from tool_gateway.sandbox import NotStarted, SandboxUnavailable
+'''),
+                    Edit(NC6_SMOKE, '''        raise NotStarted("the smoke test starts no container (D69-NC-6)")''',
+                         '''        raise SandboxUnavailable("the smoke test starts no container (D69-NC-6)")''')),
+             prepare=_without_probe,
+             targets=('test_M3_a_dispatch_through_the_allow_path_is_refused_not_run',)),
+    Mutation('D69-NC6-7', "build_command asks for stream-json without --verbose [review layer's task, B3]",
+             NC6_TESTS,
+             edits=(Edit(NC6_HEADLESS, '''        "--output-format", "stream-json", "--verbose",''',
+                         '''        "--output-format", "stream-json",'''),),
+             prepare=_without_probe,
+             targets=('test_H7_the_command_asks_for_the_stream_and_is_otherwise_unchanged',)),
 ]
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ from control_plane.plan_fit.failure_kind import (
     classify_failure,
     status_is_transport,
 )
+from tests.headless_stream import stream
 from tests.test_plan_fit_validator import answer, api, asked, cli, cli_envelope, local
 
 
@@ -123,7 +124,7 @@ def kind_of(validator, q=None):
 
 
 def refusal_envelope(**extra):
-    return json.dumps({"duration_api_ms": 3000, "stop_reason": "refusal", "is_error": True,
+    return stream({"duration_api_ms": 3000, "stop_reason": "refusal", "is_error": True,
                        "result": "", **extra})
 
 
@@ -144,15 +145,15 @@ def test_the_claude_code_validators_failures():
     # the safety stop that S7 and S8b measured: exit 1 with the envelope on stdout
     assert kind_of(cli(refusal_envelope(), returncode=1)) == REFUSAL
     # ... and the same stop reported with exit 0 and an empty result
-    assert kind_of(cli(json.dumps({"stop_reason": "refusal", "result": ""}))) == REFUSAL
-    assert kind_of(cli(json.dumps({"stop_reason": "refusal", "is_error": True}))) == REFUSAL
+    assert kind_of(cli(stream({"stop_reason": "refusal", "result": ""}))) == REFUSAL
+    assert kind_of(cli(stream({"stop_reason": "refusal", "is_error": True}))) == REFUSAL
     assert kind_of(cli(raises=subprocess.TimeoutExpired("claude", 30))) == TRANSPORT
-    assert kind_of(cli(json.dumps({"is_error": True, "api_error_status": 529,
+    assert kind_of(cli(stream({"is_error": True, "api_error_status": 529,
                                    "result": "overloaded"}), returncode=1)) == TRANSPORT
-    assert kind_of(cli(json.dumps({"is_error": True, "api_error_status": 401}))) == TRANSPORT
-    assert kind_of(cli(json.dumps({"is_error": True, "api_error_status": 429}),
+    assert kind_of(cli(stream({"is_error": True, "api_error_status": 401}))) == TRANSPORT
+    assert kind_of(cli(stream({"is_error": True, "api_error_status": 429}),
                        returncode=1)) == TRANSPORT
-    assert kind_of(cli(json.dumps({"is_error": True, "api_error_status": 400}),
+    assert kind_of(cli(stream({"is_error": True, "api_error_status": 400}),
                        returncode=1)) == UNCLASSIFIED
     assert kind_of(cli(returncode=1, stderr="something broke")) == UNCLASSIFIED
     assert kind_of(cli("not json")) == UNCLASSIFIED

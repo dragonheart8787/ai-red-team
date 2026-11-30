@@ -37,6 +37,7 @@ from agents.llm.worker_base import (
     WorkerRefusal,
     proposal_schema,
 )
+from tests.headless_stream import stream
 
 CANDIDATES = (
     ScopeCandidate(scope_object_id="SCOPE-1", type="cidr", value="10.79.0.0/24",
@@ -70,7 +71,7 @@ def _runner(payload, *, returncode=0, stderr=""):
     def run(command, **kwargs):
         return subprocess.CompletedProcess(
             args=command, returncode=returncode,
-            stdout=json.dumps({"result": payload, "usage": {
+            stdout=stream({"result": payload, "usage": {
                 "input_tokens": 11, "output_tokens": 22}}),
             stderr=stderr,
         )
@@ -338,7 +339,7 @@ def test_the_system_prompt_explains_the_delimiter():
     (lambda *a, **k: subprocess.CompletedProcess([], 0, "not json", ""),
      "unparseable reply"),
     (lambda *a, **k: subprocess.CompletedProcess(
-        [], 0, json.dumps({"is_error": True, "result": {}}), ""), "unparseable reply"),
+        [], 0, stream({"is_error": True, "result": {}}), ""), "unparseable reply"),
 ])
 def test_every_failure_produces_no_proposal(runner, expected):
     """A Worker has no advisory channel, so the safe direction is nothing.
@@ -402,7 +403,7 @@ def test_each_call_runs_in_a_fresh_empty_directory():
         cwd = Path(kwargs["cwd"])
         seen.append((str(cwd), list(cwd.iterdir())))
         return subprocess.CompletedProcess(
-            command, 0, json.dumps({"result": WELL_FORMED}), "")
+            command, 0, stream({"result": WELL_FORMED}), "")
 
     worker = ClaudeCodeHeadlessWorker(runner=runner)
     for _ in range(2):
@@ -535,7 +536,7 @@ def test_the_headless_call_does_not_inherit_stdin():
     def runner(command, **kwargs):
         seen.update(kwargs)
         return subprocess.CompletedProcess(
-            command, 0, json.dumps({"result": WELL_FORMED}), "")
+            command, 0, stream({"result": WELL_FORMED}), "")
 
     ClaudeCodeHeadlessWorker(runner=runner).propose(
         task=TASK, candidates=CANDIDATES)
@@ -561,7 +562,7 @@ def test_the_worker_gets_a_longer_deadline_than_the_reviewer():
     def runner(command, **kwargs):
         seen.update(kwargs)
         return subprocess.CompletedProcess(
-            command, 0, json.dumps({"result": WELL_FORMED}), "")
+            command, 0, stream({"result": WELL_FORMED}), "")
 
     ClaudeCodeHeadlessWorker(runner=runner).propose(
         task=TASK, candidates=CANDIDATES)

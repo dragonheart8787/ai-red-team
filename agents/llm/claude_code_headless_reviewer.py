@@ -74,7 +74,14 @@ from typing import Any
 
 from agents.base_agent import ProposedAction, ReviewerOpinion
 from agents.llm import headless
-from agents.llm.headless import CLI, DEFAULT_MODEL, ISOLATION_FLAGS, HeadlessError
+from agents.llm.auth_guard import ApiKeySourceRefused
+from agents.llm.headless import (
+    CLI,
+    DEFAULT_MODEL,
+    ISOLATION_FLAGS,
+    AuthRefusedCall,
+    HeadlessError,
+)
 from agents.llm.reviewer_base import (
     OPINION_SCHEMA,
     SYSTEM_PROMPT,
@@ -131,6 +138,12 @@ class ClaudeCodeHeadlessReviewer(BaseReviewer):
                 timeout_seconds=self.timeout_seconds,
                 runner=self._runner,
             )
+        except ApiKeySourceRefused as exc:
+            # D69-NC-6 (plan items 182-184): recorded, then raised as it is -- not a refusal
+            self.calls.append(AuthRefusedCall(
+                latency_seconds=time.monotonic() - started, api_key_source=exc.api_key_source,
+                input_tokens=exc.input_tokens, output_tokens=exc.output_tokens, model=self.model))
+            raise
         except HeadlessError as exc:
             # D69-NC-1 (plan item 142): the kind, from what the CLI said, never from the text
             return self._escalate(started, str(exc), exc.usage,
@@ -141,5 +154,6 @@ class ClaudeCodeHeadlessReviewer(BaseReviewer):
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
             model=self.model,
+            **result.call_facts(),          # D69-NC-6, plan item 182 (c)
         ))
         return self._to_opinion(result.payload)

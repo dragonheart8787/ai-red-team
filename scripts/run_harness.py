@@ -252,14 +252,22 @@ def _roles(spec: str):
 
 
 def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
-         observer=None, stop_events=None, dry_run_factory: str | None = None) -> int:
+         observer=None, stop_events=None, dry_run_factory: str | None = None,
+         smoke_factory: str | None = None) -> int:
     # ``roles`` (plan item 137): the roles the shadow runner has already built from the approved
     # factory and checked, so that the instances checked are the instances that run. None: the
     # factory is called here, as before. The factory string is compared first either way.
     # ``dry_run_factory`` (numbered change D69-NC-3, plan item 164): the one other string accepted,
     # only from ``run_shadow`` under a dry-run registration and only with the roles already handed
     # in; this module never imports or calls it, and the CLI has no argument for it.
-    if args.role_factory not in APPROVED_ROLE_FACTORIES and not (
+    # ``smoke_factory`` (D69-NC-6, plan items 183-184): the same, under a smoke registration, and
+    # never together with ``dry_run_factory`` (a registration is one or the other).
+    if smoke_factory is not None and dry_run_factory is not None:
+        print("refused: the role factory is not an approved one", file=sys.stderr)
+        return EXIT_STARTUP_REFUSED
+    smoke = (smoke_factory is not None and roles is not None
+             and args.role_factory == smoke_factory)
+    if args.role_factory not in APPROVED_ROLE_FACTORIES and not smoke and not (
             dry_run_factory is not None and roles is not None
             and args.role_factory == dry_run_factory):
         print("refused: the role factory is not an approved one", file=sys.stderr)
@@ -360,13 +368,14 @@ def _residue(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None, *, lock: HarnessLock | None = None,
          register=signal.signal, roles=None, observer=None, stop_events=None,
-         dry_run_factory: str | None = None) -> int:
+         dry_run_factory: str | None = None, smoke_factory: str | None = None) -> int:
     args = build_parser().parse_args(argv)
     load_dotenv()
     if args.command == "residue":
         return _residue(args)
     return _run(args, lock if lock is not None else HarnessLock(), register, roles=roles,
-                observer=observer, stop_events=stop_events, dry_run_factory=dry_run_factory)
+                observer=observer, stop_events=stop_events, dry_run_factory=dry_run_factory,
+                smoke_factory=smoke_factory)
 
 
 if __name__ == "__main__":

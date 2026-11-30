@@ -26,6 +26,7 @@ from agents.llm.supervisor_base import StateSummary
 from agents.llm.worker_base import WorkerCall
 from control_plane.canonicalizer.target import normalize_target
 from scripts import run_harness, run_shadow
+from tests.headless_stream import stream
 from tests.test_shadow_runner_pins import CANDIDATES, SCOPE, TASK
 
 ROLES = ("worker", "supervisor", "reviewer")
@@ -38,7 +39,7 @@ def _no_working_directory(monkeypatch):
 
 
 def _cli(returncode, envelope):
-    stdout = envelope if isinstance(envelope, str) else json.dumps(envelope)
+    stdout = envelope if isinstance(envelope, str) else stream(envelope)
 
     def run(command, **kwargs):
         return SimpleNamespace(returncode=returncode, stdout=stdout, stderr="")

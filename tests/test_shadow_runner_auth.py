@@ -29,6 +29,7 @@ from control_plane.canonicalizer.target import normalize_target
 from harness.exit_codes import EXIT_STARTUP_REFUSED
 from scripts import run_shadow
 from tests import shadow_compliant_roles as compliant
+from tests.headless_stream import stream
 from tests.test_shadow_runner_guard import (  # noqa: F401 - fixtures
     RECORDS,
     _argv,
@@ -173,7 +174,7 @@ def started(monkeypatch):
     def runner(command, **kwargs):
         seen.append(kwargs)
         envelope = {"result": {"risk_hint": "low"}, "usage": {"input_tokens": 1}}
-        return SimpleNamespace(returncode=0, stdout=json.dumps(envelope), stderr="")
+        return SimpleNamespace(returncode=0, stdout=stream(envelope), stderr="")
     return runner, seen
 
 

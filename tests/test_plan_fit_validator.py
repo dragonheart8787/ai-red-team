@@ -50,6 +50,7 @@ from agents.llm.selection import (
     ReviewerSelectionError,
     build_plan_fit_validator,
 )
+from tests.headless_stream import stream
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -111,7 +112,7 @@ def api(text=None, **kwargs) -> LLMPlanFitValidator:
 
 
 def cli_envelope(payload) -> str:
-    return json.dumps({"result": payload, "usage": {"input_tokens": 190, "output_tokens": 6}})
+    return stream({"result": payload, "usage": {"input_tokens": 190, "output_tokens": 6}})
 
 
 def cli(stdout="", *, returncode=0, stderr="", raises=None) -> ClaudeCodeHeadlessPlanFitValidator:
@@ -342,7 +343,7 @@ def test_the_headless_call_is_locked_down_and_carries_the_same_contract():
 @pytest.mark.parametrize("kwargs", [
     {"returncode": 1, "stderr": "rate limited"}, {"raises": subprocess.TimeoutExpired("x", 1)},
     {"raises": OSError("no such file")}, {"stdout": "not json"},
-    {"stdout": json.dumps({"is_error": True, "result": "x"})},
+    {"stdout": stream({"is_error": True, "result": "x"})},
 ])
 def test_each_headless_failure_path_asks_for_a_human(kwargs):
     got = asked(cli(**kwargs))

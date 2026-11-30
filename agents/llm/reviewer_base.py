@@ -182,6 +182,14 @@ class ReviewCall:
     #: Since numbered change D69-NC-1 (plan item 142) the headless Reviewer sets it too, through
     #: ``_escalate``'s ``failure_kind``; a Reviewer that gives none still leaves it ``None``.
     failure_kind: str | None = None
+    #: D69-NC-6 (plan item 182 (c)): what a headless call reported about itself; the defaults when
+    #: the call was not one (a scripted role, a failed call).
+    api_key_source: str | None = None
+    served_models: tuple[str, ...] = ()
+    num_turns: int = 0
+    cache_creation_input_tokens: int = 0
+    cache_read_input_tokens: int = 0
+    credential_expires_at_present: bool = False
 
     #: List prices, USD per million tokens, as of the model table this was
     #: written against. Kept here rather than computed elsewhere so a stale

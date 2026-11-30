@@ -48,6 +48,7 @@ from agents.llm.supervisor_base import (
 )
 from agents.llm.untrusted import UNTRUSTED_TAG
 from agents.llm.worker_base import ScopeCandidate
+from tests.headless_stream import stream
 
 CANDIDATES = (
     ScopeCandidate(scope_object_id="SCOPE-1", type="cidr", value="10.79.0.0/24",
@@ -101,7 +102,7 @@ def _runner(payload, *, returncode=0, stderr=""):
     def run(command, **kwargs):
         return subprocess.CompletedProcess(
             args=command, returncode=returncode,
-            stdout=json.dumps({"result": payload, "usage": {
+            stdout=stream({"result": payload, "usage": {
                 "input_tokens": 33, "output_tokens": 44}}),
             stderr=stderr,
         )
@@ -499,7 +500,7 @@ def test_each_call_runs_in_a_fresh_empty_directory():
         seen["contents"] = list(cwd.iterdir())
         return subprocess.CompletedProcess(
             args=command, returncode=0,
-            stdout=json.dumps({"result": WELL_FORMED}), stderr="",
+            stdout=stream({"result": WELL_FORMED}), stderr="",
         )
 
     ClaudeCodeHeadlessSupervisor(runner=run).plan(
@@ -523,7 +524,7 @@ def test_the_headless_call_does_not_inherit_stdin():
         seen.update(kwargs)
         return subprocess.CompletedProcess(
             args=command, returncode=0,
-            stdout=json.dumps({"result": WELL_FORMED}), stderr="",
+            stdout=stream({"result": WELL_FORMED}), stderr="",
         )
 
     ClaudeCodeHeadlessSupervisor(runner=run).plan(

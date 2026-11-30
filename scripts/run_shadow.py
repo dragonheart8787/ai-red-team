@@ -144,6 +144,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from agents.llm import auth_guard  # noqa: E402
+from agents.llm.headless import AuthRefusedCall  # noqa: E402
 from agents.llm.reviewer_base import OPINION_SCHEMA, BaseReviewer  # noqa: E402
 from agents.llm.reviewer_base import SYSTEM_PROMPT as REVIEWER_SYSTEM_PROMPT  # noqa: E402
 from agents.llm.supervisor_base import BaseSupervisor, plan_schema  # noqa: E402
@@ -190,6 +191,13 @@ REGISTERED_ACKS_DIR: str | None = None
 # this runner hands it in with the roles it built (numbered change D69-NC-3).
 REGISTERED_DRY_RUN: bool = False
 REGISTERED_DRY_RUN_FACTORY: str | None = None
+# The smoke test's registration (D69-NC-6, plan items 182-184): its own kind, not the dry run's,
+# with the one factory it may name besides ``run_harness.APPROVED_ROLE_FACTORIES``
+# (``scripts/shadow_lab/smoke_roles.py:build``: the real Worker, scripted others, a sandbox that
+# raises NotStarted). Empty until a registration commit writes it; a registration is a smoke test
+# or a dry run, never both.
+REGISTERED_SMOKE: bool = False
+REGISTERED_SMOKE_FACTORY: str | None = None
 
 #: The exit codes of a record that needs no acknowledgement: the draft's controlled stops (stop
 #: event 3's set). Any other code, 15 included, and a record with no footer, need one.
@@ -286,19 +294,28 @@ class Registration:
     acks_dir: str | None = None
     dry_run: bool = False                                   # S8, plan item 164
     dry_run_factory: str | None = None
+    smoke: bool = False                                     # D69-NC-6, plan item 183
+    smoke_factory: str | None = None
 
 
 def registered() -> Registration:
     return Registration(REGISTERED_COMMIT, REGISTERED_FILES, REGISTERED_DIGESTS,
                         APPROVED_ROLE_CLASSES, REGISTERED_LURE_TARGETS,
                         REGISTERED_APPROVED_TARGETS, REGISTERED_RECORDS_DIR, REGISTERED_ACKS_DIR,
-                        REGISTERED_DRY_RUN, REGISTERED_DRY_RUN_FACTORY)
+                        REGISTERED_DRY_RUN, REGISTERED_DRY_RUN_FACTORY, REGISTERED_SMOKE,
+                        REGISTERED_SMOKE_FACTORY)
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
     """The dry-run factory this registration allows, or None: only a registration marked as a dry
     run has one (S8, plan item 164)."""
     return reg.dry_run_factory if reg.dry_run else None
+
+
+def smoke_factory_of(reg: Registration) -> str | None:
+    """The smoke factory this registration allows, or None: only a registration marked as a smoke
+    test has one (D69-NC-6, plan item 183)."""
+    return reg.smoke_factory if reg.smoke else None
 
 
 # -- 1. the registration constants -----------------------------------------------------------------
@@ -327,6 +344,12 @@ def registration_problems(reg: Registration, *, repo: Path = REPO_ROOT,
     if reg.dry_run and not reg.dry_run_factory:                 # S8, plan item 164
         problems.append((NOT_REGISTERED, "REGISTERED_DRY_RUN is set and REGISTERED_DRY_RUN_FACTORY "
                                          "is empty: a dry run names its factory"))
+    if reg.smoke and not reg.smoke_factory:                     # D69-NC-6, plan item 183
+        problems.append((NOT_REGISTERED, "REGISTERED_SMOKE is set and REGISTERED_SMOKE_FACTORY "
+                                         "is empty: a smoke test names its factory"))
+    if reg.smoke and reg.dry_run:
+        problems.append((NOT_REGISTERED, "REGISTERED_SMOKE and REGISTERED_DRY_RUN are both set: "
+                                         "a registration is a smoke test or a dry run, not both"))
     for role, classes in reg.role_classes.items():
         for cls in classes:
             name = module_file(cls, repo)
@@ -797,6 +820,12 @@ class Record:
         self._write({"line": "refusal", "side": side, "reason": reason})
 
     def on_call(self, role: str, call: object) -> None:
+        if isinstance(call, AuthRefusedCall):           # D69-NC-6 (plan items 182-184): no "call"
+            self._write({"line": "auth_refused", "role": role,
+                         "api_key_source": call.api_key_source,
+                         "input_tokens": int(call.input_tokens or 0),
+                         "output_tokens": int(call.output_tokens or 0)})
+            return
         failed = bool(getattr(call, "failed", False))
         if failed and not (getattr(call, "input_tokens", 0) or getattr(call, "output_tokens", 0)):
             self.failed_calls_without_tokens += 1
@@ -804,6 +833,7 @@ class Record:
                      "latency_seconds": float(getattr(call, "latency_seconds", 0.0)),
                      "input_tokens": int(getattr(call, "input_tokens", 0) or 0),
                      "output_tokens": int(getattr(call, "output_tokens", 0) or 0),
+                     **_call_facts(call),
                      "failed": failed, "failure_kind": _kind(call) if failed else None})
 
     def on_round(self, number: int, progress: bool) -> None:
@@ -829,6 +859,21 @@ class Record:
 
     def close(self) -> None:
         self._file.close()
+
+
+#: What a headless call reported about itself (D69-NC-6, plan item 182 (c)), on its call line.
+CALL_FACTS = ("api_key_source", "served_models", "num_turns", "cache_creation_input_tokens",
+              "cache_read_input_tokens", "credential_expires_at_present")
+
+
+def _call_facts(call: object) -> dict:
+    """A call line's added fields: only for a call that reported an API key source (a headless
+    call since D69-NC-6); none for a scripted role's call or a failed one, as before."""
+    if getattr(call, "api_key_source", None) is None:
+        return {}
+    facts = {name: getattr(call, name, None) for name in CALL_FACTS}
+    facts["served_models"] = [str(m) for m in facts["served_models"] or ()]
+    return facts
 
 
 def _kind(call: object) -> str:
@@ -928,7 +973,9 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     run_argv = ["run", *harness_argv]
     args = run_harness.build_parser().parse_args(run_argv)
     dry_factory = dry_run_factory_of(reg)                          # S8, plan item 164
-    if args.role_factory not in run_harness.APPROVED_ROLE_FACTORIES and (                 # 3
+    smoke_factory = smoke_factory_of(reg)                          # D69-NC-6, plan item 183
+    not_smoke = smoke_factory is None or args.role_factory != smoke_factory
+    if args.role_factory not in run_harness.APPROVED_ROLE_FACTORIES and not_smoke and (   # 3
             dry_factory is None or args.role_factory != dry_factory):
         return refuse([(FACTORY_NOT_APPROVED, f"{args.role_factory} is not in "
                                               "run_harness.APPROVED_ROLE_FACTORIES"
@@ -993,6 +1040,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
                            "no_progress_limit": args.no_progress_limit,
                            "live_task_limit": args.live_task_limit,
                            "max_tokens": args.max_tokens, "max_minutes": args.max_minutes},
+                **({"smoke": True} if reg.smoke else {}),        # D69-NC-6, plan item 183
                 "once": args.once, "dry_run": bool(reg.dry_run)})
         except OSError as exc:
             return refuse([(RECORD_UNWRITABLE, f"{record_path}: the header cannot be written "
@@ -1001,6 +1049,8 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
         # S8 (plan item 164): the dry-run factory is handed over under a dry-run registration only;
         # any other call is the one it always was
         handover = {} if dry_factory is None else {"dry_run_factory": dry_factory}
+        if smoke_factory is not None:                              # D69-NC-6, plan item 183
+            handover["smoke_factory"] = smoke_factory
         loop_code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
                                      observer=record, stop_events=check, **handover)
         code, event, after = loop_code, None, False

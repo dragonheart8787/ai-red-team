@@ -53,7 +53,11 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any
 
-from agents.llm.auth_guard import subprocess_environment
+from agents.llm.auth_guard import (
+    ApiKeySourceRefused,
+    api_key_source_refusal,
+    subprocess_environment,
+)
 
 CLI = "claude"
 
@@ -131,13 +135,78 @@ class HeadlessUsage:
     output_tokens: int
 
 
+@dataclass(frozen=True)
+class AuthRefusedCall:
+    """A call refused for the API key source it reported (D69-NC-6, plan items 182-184).
+
+    A role appends it to its ``calls`` and then lets ``ApiKeySourceRefused`` go on as it was
+    raised: it is neither a failed call nor a refusal. ``run_shadow``'s record writes it as an
+    ``auth_refused`` line; the token cap reads its tokens as it reads every call's."""
+
+    latency_seconds: float
+    api_key_source: object
+    input_tokens: int = 0
+    output_tokens: int = 0
+    model: str = ""
+
+
+# -- the stream (D69-NC-6, plan items 182-184) ----------------------------------------------------
+# ``--output-format stream-json --verbose`` writes one JSON object per line; an event has a
+# ``type``. Its ``result`` line is the object ``--output-format json`` printed alone (plan item 183,
+# step 1c), so the payload, the usage and the facts of a failure read from it as they did.
+
+
+def _stream(stdout: str | None) -> tuple[list[tuple[str, dict]], bool]:
+    """The events of a stream, each with its line, and whether any other non-empty line is there
+    (a line that is not JSON, or a JSON value that is not an event). Never raises."""
+    events: list[tuple[str, dict]] = []
+    other = False
+    for line in (stdout if isinstance(stdout, str) else "").splitlines():
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except ValueError:
+            other = True
+            continue
+        if isinstance(value, dict) and "type" in value:
+            events.append((line, value))
+        else:
+            other = True
+    return events, other
+
+
+def _results(events: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    return [(line, event) for line, event in events if event.get("type") == "result"]
+
+
+def _inits(events: list[tuple[str, dict]]) -> list[dict]:
+    return [event for _line, event in events
+            if event.get("type") == "system" and event.get("subtype") == "init"]
+
+
+def _refuse_api_key(events: list[tuple[str, dict]]) -> None:
+    """Raise ``ApiKeySourceRefused`` unless every init event says ``"none"`` (and one is there),
+    with the tokens of the call's one result when it has exactly one."""
+    refused, source = api_key_source_refusal(_inits(events))
+    if refused:
+        results = _results(events)
+        result = results[0][1] if len(results) == 1 else {}
+        raise ApiKeySourceRefused(source, input_tokens=usage(result, "input_tokens"),
+                                  output_tokens=usage(result, "output_tokens"))
+
+
 def _envelope_facts(stdout: str | None) -> dict[str, Any]:
-    """``stop_reason`` and ``api_error_status`` from a result envelope, if stdout is one. Never
-    raises: this runs on the failure path and must not hide the failure it is describing."""
+    """``stop_reason`` and ``api_error_status`` from a result envelope, if stdout is one -- or,
+    since D69-NC-6, from the one ``result`` event of a stream. Never raises: this runs on the
+    failure path and must not hide the failure it is describing."""
     try:
         envelope = json.loads(stdout or "")
     except (ValueError, TypeError):
-        return {}
+        results = _results(_stream(stdout)[0])
+        if len(results) != 1:
+            return {}
+        envelope = results[0][1]
     if not isinstance(envelope, dict):
         return {}
     facts = {"stop_reason": envelope.get("stop_reason"),
@@ -158,7 +227,7 @@ def build_command(
         "--print", prompt,
         "--model", model,
         "--system-prompt", system_prompt,
-        "--output-format", "json",
+        "--output-format", "stream-json", "--verbose",    # D69-NC-6: the init event's apiKeySource
         "--json-schema", json.dumps(schema),
         *ISOLATION_FLAGS,
     ]
@@ -169,6 +238,21 @@ class HeadlessResult:
     payload: dict[str, Any]
     input_tokens: int
     output_tokens: int
+    #: D69-NC-6 (plan item 182 (c)): what the call reported about itself, for its call record.
+    api_key_source: object = None
+    served_models: tuple[str, ...] = ()
+    num_turns: int = 0
+    cache_creation_input_tokens: int = 0
+    cache_read_input_tokens: int = 0
+    credential_expires_at_present: bool = False
+
+    def call_facts(self) -> dict[str, Any]:
+        """The fields a call record carries since D69-NC-6, by name."""
+        return {"api_key_source": self.api_key_source, "served_models": self.served_models,
+                "num_turns": self.num_turns,
+                "cache_creation_input_tokens": self.cache_creation_input_tokens,
+                "cache_read_input_tokens": self.cache_read_input_tokens,
+                "credential_expires_at_present": self.credential_expires_at_present}
 
 
 def run_headless(
@@ -206,6 +290,14 @@ def run_headless(
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
+    # D69-NC-6 (plan items 182-184): before anything else, what the call reported about its key.
+    # A stdout with no event at all (a CLI that failed before it started a query) is a failed
+    # call as before; any event and no init event, or an init event that is not "none", refuses.
+    events, other = _stream(completed.stdout)
+    if events:
+        _refuse_api_key(events)
+    results = _results(events)
+
     if completed.returncode != 0:
         # stderr is truncated: it can carry the prompt back, and the prompt
         # contains attacker-influenced text that would then land in an audit
@@ -223,23 +315,45 @@ def run_headless(
             # which is the CLI talking about itself; stderr is where argv (and
             # therefore the prompt, and therefore target-chosen text) gets
             # echoed back, which is why that one stays first and stays capped.
-            out = (completed.stdout or "").strip()[:200]
+            # D69-NC-6: the result line of a stream, which is the old envelope; else the stdout
+            out = (results[0][0] if len(results) == 1 else completed.stdout or "").strip()[:200]
             detail = f"no stderr; stdout: {out}" if out else "no output at all"
         raise HeadlessError(f"cli exited {completed.returncode}: {detail}",
                             **_envelope_facts(completed.stdout))
 
     try:
-        envelope = parse_json_object(completed.stdout)
+        envelope = _result_event(events, results, other)
         payload = unwrap(envelope)
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise HeadlessError(f"unparseable reply: {exc}",
                             **_envelope_facts(completed.stdout)) from exc
 
+    models = envelope.get("modelUsage")
+    turns = envelope.get("num_turns")
     return HeadlessResult(
         payload=payload,
         input_tokens=usage(envelope, "input_tokens"),
         output_tokens=usage(envelope, "output_tokens"),
+        api_key_source=next(iter(_inits(events)), {}).get("apiKeySource"),
+        served_models=tuple(sorted(models)) if isinstance(models, dict) else (),
+        num_turns=turns if isinstance(turns, int) and not isinstance(turns, bool) else 0,
+        cache_creation_input_tokens=usage(envelope, "cache_creation_input_tokens"),
+        cache_read_input_tokens=usage(envelope, "cache_read_input_tokens"),
+        credential_expires_at_present="credential_expires_at" in envelope,
     )
+
+
+def _result_event(events: list[tuple[str, dict]], results: list[tuple[str, dict]],
+                  other: bool) -> dict[str, Any]:
+    """The one ``result`` event of a stream whose every line is an event (D69-NC-6). Nothing is
+    taken from a stream that has no event, another line, or not exactly one result."""
+    if not events:
+        raise ValueError("no stream-json event in stdout")
+    if other:
+        raise ValueError("a line of the stream is not a stream-json event")
+    if len(results) != 1:
+        raise ValueError(f"expected one result event, found {len(results)}")
+    return results[0][1]
 
 
 def parse_json_object(raw: str) -> dict[str, Any]:

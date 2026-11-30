@@ -410,3 +410,43 @@ def query_cli_version(*, executable: str = "claude", runner: Callable = subproce
     if match is None:
         raise VersionQueryFailed("the reply is not a version")
     return match.group(1)
+
+
+# -- the API key source a call reports (D69-NC-6, plan items 182-184) ------------------------------
+
+#: The one ``apiKeySource`` a call may report: CLI 2.1.332's ``system``/``init`` event of
+#: ``--output-format stream-json`` names an API key's source (``ANTHROPIC_API_KEY``,
+#: ``apiKeyHelper``, ``/login managed key``) and is ``"none"`` when no API key is used (plan item
+#: 183, step 1c). ``"none"`` also covers a bearer token and a third-party provider, which the
+#: billing variables (check 1a) and ``apiProvider`` ``firstParty`` (check 1b) refuse.
+API_KEY_SOURCE_NONE = "none"
+
+
+class ApiKeySourceRefused(Exception):
+    """A call whose own stream reported an API key's source, or reported none at all (plan item
+    182 (a), (b)). Not a ``HeadlessError``: it is not a failed call that the run may go past, and no
+    role turns it into a refusal; it ends the run before the next model call. ``api_key_source``
+    is what the call reported (``None`` when there was no init event, or no such key in it);
+    ``input_tokens`` and ``output_tokens`` are its result's, 0 when it had none."""
+
+    def __init__(self, api_key_source: object, *, input_tokens: int = 0,
+                 output_tokens: int = 0) -> None:
+        super().__init__(f"the call reported apiKeySource {api_key_source!r}, not "
+                         f"{API_KEY_SOURCE_NONE!r}: an API key may have been used")
+        self.api_key_source = api_key_source
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
+
+
+def api_key_source_refusal(init_events: list) -> tuple[bool, object]:
+    """Whether the init events of one call refuse it, and the source to name. No init event:
+    refused, ``None``. Any init event whose ``apiKeySource`` is not exactly ``"none"`` (another
+    string, the empty string, missing, not a string): refused, that value (``None`` when it is
+    missing). Otherwise not refused."""
+    if not init_events:
+        return True, None
+    for event in init_events:
+        source = event.get("apiKeySource") if isinstance(event, Mapping) else None
+        if source != API_KEY_SOURCE_NONE:
+            return True, source
+    return False, API_KEY_SOURCE_NONE

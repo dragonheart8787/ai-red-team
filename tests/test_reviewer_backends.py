@@ -39,6 +39,7 @@ from agents.llm.selection import (
     ReviewerSelectionError,
     build_reviewer,
 )
+from tests.headless_stream import stream
 
 WELL_FORMED = {
     "risk_hint": "medium",
@@ -78,7 +79,7 @@ def _cli(stdout="", *, returncode=0, stderr="", raises=None):
 
 
 def _envelope(payload=None, **extra):
-    return json.dumps({
+    return stream({
         "type": "result",
         "result": payload if payload is not None else WELL_FORMED,
         "usage": {"input_tokens": 900, "output_tokens": 120},
@@ -269,7 +270,8 @@ def test_the_schema_and_model_are_passed_to_the_cli():
 
     assert json.loads(cmd[cmd.index("--json-schema") + 1]) == OPINION_SCHEMA
     assert cmd[cmd.index("--model") + 1] == "sonnet"
-    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    assert "--verbose" in cmd
     assert cmd[cmd.index("--system-prompt") + 1] == SYSTEM_PROMPT
 
 
@@ -300,8 +302,8 @@ def test_a_result_delivered_as_a_json_string_is_accepted():
     (_cli("", returncode=1, stderr="not logged in"), "cli exited 1"),
     (_cli("this is not json"), "unparseable"),
     (_cli(_envelope("still not json")), "unparseable"),
-    (_cli(json.dumps({"is_error": True, "result": "boom"})), "cli reported an error"),
-    (_cli(json.dumps({"subtype": "error", "result": {}})), "cli reported an error"),
+    (_cli(stream({"is_error": True, "result": "boom"})), "cli reported an error"),
+    (_cli(stream({"subtype": "error", "result": {}})), "cli reported an error"),
 ])
 def test_every_headless_failure_reaches_the_shared_fail_closed_path(runner, expected):
     """Same path as D10's API adapter: an absent opinion is a worried opinion."""
@@ -324,7 +326,7 @@ def test_an_error_envelope_with_exit_zero_still_escalates():
     kernel is built to distrust.
     """
     reviewer = ClaudeCodeHeadlessReviewer(
-        runner=_cli(json.dumps({"is_error": True, "result": WELL_FORMED})),
+        runner=_cli(stream({"is_error": True, "result": WELL_FORMED})),
     )
     assert _review(reviewer).risk_hint == "high"
 
@@ -417,7 +419,7 @@ def test_the_reviewer_headless_call_does_not_inherit_stdin_either():
 
     def runner(command, **kwargs):
         seen.update(kwargs)
-        return subprocess.CompletedProcess(command, 0, json.dumps({"result": {
+        return subprocess.CompletedProcess(command, 0, stream({"result": {
             "risk_hint": "low", "possible_sensitive_data_hint": [],
             "semantic_risk_hints": [], "recommended_escalation": False,
         }}), "")

@@ -13,7 +13,6 @@ by the real builder (``harness.observations``) from the real nmap adapter's view
 
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -29,6 +28,7 @@ from agents.llm.supervisor_base import BaseSupervisor, StateSummary
 from agents.llm.worker_base import WORKER_SYSTEM_PROMPT, BaseWorker, ScopeCandidate
 from control_plane.canonicalizer.target import normalize_target
 from harness.observations import EvidenceWindowRow, observation_from_evidence
+from tests.headless_stream import stream
 from tests.test_harness_h7_528 import STDOUT
 from tool_gateway.adapters import nmap
 
@@ -54,7 +54,7 @@ def _runner(payload, seen):
     def run(command, **kwargs):
         seen.append(command)
         envelope = {"result": payload, "usage": {"input_tokens": 1, "output_tokens": 1}}
-        return SimpleNamespace(returncode=0, stdout=json.dumps(envelope), stderr="")
+        return SimpleNamespace(returncode=0, stdout=stream(envelope), stderr="")
     return run
 
 
