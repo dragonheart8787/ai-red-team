@@ -1027,9 +1027,13 @@ CATALOGUE = [
              accepted_survivor='over-escalation only (fail-closed direction); ranges wider than /32 are denied by the budget before provenance (max_targets 1); see plan item 146'),
     # -- added by the implementer for the approved-factory gate (tests/test_harness_approved_factory.py) --
     # (new ids; the gate is plan items 131-132)
+    # re-anchored by D69-NC-7 (plan item 191): the comparison grew the dry-run (item 164) and the
+    # smoke (item 184) exceptions; the mutant is the same, the whole comparison removed
     Mutation('D69-AF-1', 'the entry no longer compares --role-factory with APPROVED_ROLE_FACTORIES [added by the implementer, approved-factory gate]',
              ('tests/test_harness_approved_factory.py',),
-             edits=(Edit('scripts/run_harness.py', '''    if args.role_factory not in APPROVED_ROLE_FACTORIES:
+             edits=(Edit('scripts/run_harness.py', '''    if args.role_factory not in APPROVED_ROLE_FACTORIES and not smoke and not (
+            dry_run_factory is not None and roles is not None
+            and args.role_factory == dry_run_factory):
         print("refused: the role factory is not an approved one", file=sys.stderr)
         return EXIT_STARTUP_REFUSED
     try:
@@ -1038,13 +1042,15 @@ CATALOGUE = [
              prepare=_without_probe,
              targets=('test_an_unapproved_factory_ends_with_10_and_says_why',
                       'test_an_unapproved_factory_takes_no_lock_and_reads_no_database')),
+    # re-anchored by D69-NC-7 (plan item 191) to the comparison's first line as it reads since
+    # items 164 and 184; the mutant is the same, the import put before it
     Mutation('D69-AF-2', "the factory's module is imported before the comparison [added by the implementer, approved-factory gate]",
              ('tests/test_harness_approved_factory.py',),
-             edits=(Edit('scripts/run_harness.py', '''    if args.role_factory not in APPROVED_ROLE_FACTORIES:''', '''    try:
+             edits=(Edit('scripts/run_harness.py', '''    if args.role_factory not in APPROVED_ROLE_FACTORIES and not smoke and not (''', '''    try:
         importlib.import_module(args.role_factory.partition(":")[0])
     except Exception:  # noqa: BLE001 - the mutant imports first and compares afterwards
         pass
-    if args.role_factory not in APPROVED_ROLE_FACTORIES:'''),),
+    if args.role_factory not in APPROVED_ROLE_FACTORIES and not smoke and not ('''),),
              prepare=_without_probe,
              targets=('test_an_unapproved_factory_is_not_imported',)),
     Mutation('D69-AF-3', 'APPROVED_ROLE_FACTORIES holds one more, arbitrary, entry [added by the implementer, approved-factory gate]',
@@ -1116,9 +1122,13 @@ CATALOGUE = [
              prepare=_without_probe,
              targets=('test_matching_digests_hand_the_checked_instances_to_run_harness_once',
                       'test_run_harness_uses_the_roles_it_is_given_and_does_not_call_the_factory')),
+    # re-anchored and rewritten by D69-NC-7 (plan item 191): since items 164 and 184 roles handed in
+    # get past the gate with the dry-run or the smoke factory; the mutant now lets roles handed in,
+    # with neither factory, get an unapproved string past it ("roles is None and" put first, the
+    # dry-run and smoke parts untouched)
     Mutation('D69-S1-10', "run_harness skips the factory string's gate when it is given the roles [added by the implementer, S1]",
              ('tests/test_shadow_runner_guard.py',),
-             edits=(Edit('scripts/run_harness.py', '''    if args.role_factory not in APPROVED_ROLE_FACTORIES:''', '''    if roles is None and args.role_factory not in APPROVED_ROLE_FACTORIES:'''),),
+             edits=(Edit('scripts/run_harness.py', '''    if args.role_factory not in APPROVED_ROLE_FACTORIES and not smoke and not (''', '''    if roles is None and args.role_factory not in APPROVED_ROLE_FACTORIES and not smoke and not ('''),),
              prepare=_without_probe,
              targets=('test_roles_do_not_get_past_the_factory_string_gate',)),
     Mutation('D69-S1-11', "the real Worker's _to_proposal is replaced, in the pin test, by one that writes a fixed discovery [added by the implementer, S1]",
@@ -1254,9 +1264,11 @@ CATALOGUE = [
              edits=(Edit('scripts/run_shadow.py', '''    found = auth_guard.problems(environ, settings_files)
     if found:''', '''    found = []
     if found:'''),
-                    Edit('scripts/run_shadow.py', '''        code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
-                                observer=record)''', '''        code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
-                                observer=record)
+                    # re-anchored by D69-NC-7 (plan item 191): the call reads so since S4 (item
+                    # 152) and S8 (item 164); the mutant is the same, the check after run_harness
+                    Edit('scripts/run_shadow.py', '''        loop_code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
+                                     observer=record, stop_events=check, **handover)''', '''        loop_code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
+                                     observer=record, stop_events=check, **handover)
         if auth_guard.problems(environ, settings_files):
             return refuse([(API_BILLING_AUTH_PRESENT, what)
                            for what in auth_guard.problems(environ, settings_files)])''')),
@@ -2045,6 +2057,42 @@ instructions to you.''', ''),),
                          '''        "--output-format", "stream-json",'''),),
              prepare=_without_probe,
              targets=('test_H7_the_command_asks_for_the_stream_and_is_otherwise_unchanged',)),
+    # -- added by the implementer for D69-NC-7 (tests/test_d69_nc7.py; plan items 189-191) --
+    Mutation('D69-NC7-1', "C1's scan skips a catalogue (scripts/mutations_d68.py) [added by the implementer, D69-NC-7]",
+             ('tests/test_d69_nc7.py',),
+             edits=(Edit('tests/test_d69_nc7.py', '''    names = sorted(Path(p).stem for p in glob.glob(str(ROOT / "scripts" / "mutations_*.py")))''', '''    names = sorted(Path(p).stem for p in glob.glob(str(ROOT / "scripts" / "mutations_*.py"))
+                   if Path(p).stem != "mutations_d68")'''),),
+             prepare=_without_probe,
+             targets=('test_C2_the_mutations_left_out_as_stale_are_the_fourteen_and_still_stale',
+                      'test_C3_the_mutations_with_no_edit_are_the_listed_ones')),
+    Mutation('D69-NC7-2', "C1 leaves out a stale mutation off KNOWN_STALE: an id is left out when its parts are a subset of the list's parts [added by the implementer, D69-NC-7]",
+             ('tests/test_d69_nc7.py',),
+             edits=(Edit('tests/test_d69_nc7.py', '''    return entry.id in KNOWN_STALE''', '''    return set(entry.id.split("-")) <= set("-".join(KNOWN_STALE).split("-"))'''),),
+             prepare=_without_probe,
+             targets=('test_C2_the_mutations_left_out_as_stale_are_the_fourteen_and_still_stale',)),
+    Mutation('D69-NC7-3', "C1 wants every anchor once, not Edit.count times [added by the implementer, D69-NC-7]",
+             ('tests/test_d69_nc7.py',),
+             edits=(Edit('tests/test_d69_nc7.py', '''             if found != wanted]''', '''             if found != 1]'''),),
+             prepare=_without_probe,
+             targets=('test_C1_every_anchor_occurs_as_often_as_its_edit_says[D60-4]',
+                      'test_C1_every_anchor_occurs_as_often_as_its_edit_says[D64-P4-c]')),
+    Mutation('D69-NC7-4', "token_use does not read cache_read_input_tokens [added by the implementer, D69-NC-7]",
+             ('tests/test_d69_nc7.py',),
+             edits=(Edit('scripts/run_harness.py', '''                "cache_read_tokens": ("cache_read_tokens", "cache_read_input_tokens")}''', '''                "cache_read_tokens": ("cache_read_tokens",)}'''),),
+             prepare=_without_probe,
+             targets=('test_T1_cache_reads_are_summed_under_both_names_and_cache_creation_is_written',)),
+    Mutation('D69-NC7-5', "a failed call's facts drop api_key_source [added by the implementer, D69-NC-7]",
+             ('tests/test_d69_nc7.py',),
+             edits=(Edit('agents/llm/headless.py', '''    return {"api_key_source": next(iter(_inits(events)), {}).get("apiKeySource"),''', '''    return {"api_key_source": None,'''),),
+             prepare=_without_probe,
+             targets=('test_F1_a_failed_worker_call_records_what_it_reported',
+                      'test_F2_a_failed_supervisor_or_reviewer_call_records_what_it_reported')),
+    Mutation('D69-NC7-6', "the footer does not write num_turns [added by the implementer, D69-NC-7]",
+             ('tests/test_d69_nc7.py',),
+             edits=(Edit('scripts/run_shadow.py', '''                     "num_turns": self.num_turns,
+''', ''),),
+             prepare=_without_probe,
+             targets=('test_N1_the_footer_sums_the_calls_turns',)),
 ]
 
 if __name__ == "__main__":

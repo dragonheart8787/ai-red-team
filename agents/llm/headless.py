@@ -50,7 +50,7 @@ import json
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from agents.llm.auth_guard import (
@@ -115,24 +115,41 @@ class HeadlessError(RuntimeError):
     ``usage`` object, its tokens read the way a successful call's are (a :class:`HeadlessUsage`,
     a missing or ill-typed field counting 0); ``None`` when there is no envelope or no ``usage``
     object in it.
+
+    A fifth, ``call_facts`` (D69-NC-7, plan items 189-191): when the failed call's stdout is a
+    stream with its one ``result`` event, what the call reported about itself, under the names of
+    :meth:`HeadlessResult.call_facts` (the init event's ``apiKeySource``, which the transport has
+    already found to be ``"none"``, and the result's facts); ``None`` otherwise (no event: a
+    timeout, a CLI that could not start, an empty stdout). ``usage`` carries the same facts, for
+    the role's failure path to record.
     """
 
     def __init__(self, message: str = "", *, stop_reason: Any = None,
                  api_error_status: Any = None, timed_out: bool = False,
-                 usage: Any = None) -> None:
+                 usage: Any = None, call_facts: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.stop_reason = stop_reason
         self.api_error_status = api_error_status
         self.timed_out = timed_out
         self.usage = usage
+        self.call_facts = call_facts
 
 
 @dataclass(frozen=True)
 class HeadlessUsage:
-    """The tokens of a failed call, as its envelope gave them (D69-NC-1a)."""
+    """The tokens of a failed call, as its envelope gave them (D69-NC-1a).
+
+    D69-NC-7 (plan items 189-191): and what the call reported about itself (its error's
+    ``call_facts``), which :meth:`call_facts` returns for the role's failure path to record. Not
+    compared: two usages with the same tokens are equal, as before."""
 
     input_tokens: int
     output_tokens: int
+    reported: dict[str, Any] | None = field(default=None, compare=False, repr=False)
+
+    def call_facts(self) -> dict[str, Any]:
+        """What the failed call reported about itself; empty when it reported nothing."""
+        return dict(self.reported or {})
 
 
 @dataclass(frozen=True)
@@ -196,24 +213,45 @@ def _refuse_api_key(events: list[tuple[str, dict]]) -> None:
                                   output_tokens=usage(result, "output_tokens"))
 
 
+def _reported(events: list[tuple[str, dict]], envelope: dict[str, Any]) -> dict[str, Any]:
+    """What a call reported about itself (D69-NC-7, plan items 189-191): the fields of
+    :meth:`HeadlessResult.call_facts`, read from the stream's init event and its one result as a
+    successful call's are read."""
+    models = envelope.get("modelUsage")
+    turns = envelope.get("num_turns")
+    return {"api_key_source": next(iter(_inits(events)), {}).get("apiKeySource"),
+            "served_models": tuple(sorted(models)) if isinstance(models, dict) else (),
+            "num_turns": turns if isinstance(turns, int) and not isinstance(turns, bool) else 0,
+            "cache_creation_input_tokens": usage(envelope, "cache_creation_input_tokens"),
+            "cache_read_input_tokens": usage(envelope, "cache_read_input_tokens"),
+            "credential_expires_at_present": "credential_expires_at" in envelope}
+
+
 def _envelope_facts(stdout: str | None) -> dict[str, Any]:
     """``stop_reason`` and ``api_error_status`` from a result envelope, if stdout is one -- or,
-    since D69-NC-6, from the one ``result`` event of a stream. Never raises: this runs on the
-    failure path and must not hide the failure it is describing."""
+    since D69-NC-6, from the one ``result`` event of a stream, and then, since D69-NC-7, what the
+    call reported about itself (``call_facts``, also carried by ``usage``). Never raises: this runs
+    on the failure path and must not hide the failure it is describing."""
+    reported = None
     try:
         envelope = json.loads(stdout or "")
     except (ValueError, TypeError):
-        results = _results(_stream(stdout)[0])
+        events = _stream(stdout)[0]
+        results = _results(events)
         if len(results) != 1:
             return {}
         envelope = results[0][1]
+        reported = _reported(events, envelope)
     if not isinstance(envelope, dict):
         return {}
     facts = {"stop_reason": envelope.get("stop_reason"),
              "api_error_status": envelope.get("api_error_status")}
+    if reported is not None:
+        facts["call_facts"] = reported
     if isinstance(envelope.get("usage"), dict):          # read as a successful call's (``usage``)
         facts["usage"] = HeadlessUsage(input_tokens=usage(envelope, "input_tokens"),
-                                       output_tokens=usage(envelope, "output_tokens"))
+                                       output_tokens=usage(envelope, "output_tokens"),
+                                       reported=reported)
     return facts
 
 

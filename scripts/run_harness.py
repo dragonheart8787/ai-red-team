@@ -194,14 +194,20 @@ def _observe_propose(stop_events, args, kwargs, outcome) -> None:
 TOKEN_ROLES = ("supervisor", "worker", "reviewer")
 
 
+#: Each total of ``token_use`` and the call fields it adds up: cache reads under the name the
+#: API Reviewer's calls carry and under the name a headless call's do (D69-NC-7, plan item 191).
+TOKEN_FIELDS = {"input_tokens": ("input_tokens",), "output_tokens": ("output_tokens",),
+                "cache_read_tokens": ("cache_read_tokens", "cache_read_input_tokens")}
+
+
 def token_use(roles) -> dict[str, int]:
     """``input_tokens``, ``output_tokens`` and ``cache_read_tokens`` over the three roles'
     ``calls``. The token cap counts the first two; cache reads are kept apart (plan item 143)."""
-    totals = dict.fromkeys(("input_tokens", "output_tokens", "cache_read_tokens"), 0)
+    totals = dict.fromkeys(TOKEN_FIELDS, 0)
     for role in TOKEN_ROLES:
         for call in list(getattr(getattr(roles, role, None), "calls", None) or ()):
-            for key in totals:
-                totals[key] += int(getattr(call, key, 0) or 0)
+            for key, names in TOKEN_FIELDS.items():
+                totals[key] += sum(int(getattr(call, name, 0) or 0) for name in names)
     return totals
 
 

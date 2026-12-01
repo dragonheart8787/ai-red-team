@@ -801,6 +801,10 @@ class Record:
         #: Failed calls whose input and output tokens are both 0: their tokens are not known, so
         #: the token cap did not count them (D69-NC-1a, plan item 147); written in the footer.
         self.failed_calls_without_tokens = 0
+        #: The cache tokens the calls created and the turns they reported, summed over the call
+        #: lines (D69-NC-7, plan item 191); written in the footer beside ``token_use``.
+        self.cache_creation_tokens = 0
+        self.num_turns = 0
         self._file = open(path, "x", encoding="utf-8")
 
     def _write(self, line: dict) -> None:
@@ -829,6 +833,8 @@ class Record:
         failed = bool(getattr(call, "failed", False))
         if failed and not (getattr(call, "input_tokens", 0) or getattr(call, "output_tokens", 0)):
             self.failed_calls_without_tokens += 1
+        self.cache_creation_tokens += int(getattr(call, "cache_creation_input_tokens", 0) or 0)
+        self.num_turns += int(getattr(call, "num_turns", 0) or 0)
         self._write({"line": "call", "role": role, "model": str(getattr(call, "model", "")),
                      "latency_seconds": float(getattr(call, "latency_seconds", 0.0)),
                      "input_tokens": int(getattr(call, "input_tokens", 0) or 0),
@@ -855,6 +861,8 @@ class Record:
                      "stop_event": stop_event,
                      "cap_hit": self.cap_hit, "token_use": self.token_use,
                      "failed_calls_without_tokens": self.failed_calls_without_tokens,
+                     "cache_creation_tokens": self.cache_creation_tokens,
+                     "num_turns": self.num_turns,
                      "ended_at": _now()})
 
     def close(self) -> None:
@@ -868,7 +876,9 @@ CALL_FACTS = ("api_key_source", "served_models", "num_turns", "cache_creation_in
 
 def _call_facts(call: object) -> dict:
     """A call line's added fields: only for a call that reported an API key source (a headless
-    call since D69-NC-6); none for a scripted role's call or a failed one, as before."""
+    call since D69-NC-6, and since D69-NC-7 a failed headless call whose stdout held the stream's
+    result: plan items 189-191); none for a scripted role's call, or for a failed call that
+    reported nothing (no event: a timeout, a CLI that could not start, an empty stdout)."""
     if getattr(call, "api_key_source", None) is None:
         return {}
     facts = {name: getattr(call, name, None) for name in CALL_FACTS}

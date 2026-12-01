@@ -920,5 +920,7 @@ class BaseWorker:
             input_tokens=getattr(usage, "input_tokens", 0) or 0,
             output_tokens=getattr(usage, "output_tokens", 0) or 0,
             model=self.model, failed=True, failure=reason, failure_kind=failure_kind,
+            # D69-NC-7 (plan items 189-191): what the call reported, when the usage carries it
+            **(usage.call_facts() if callable(getattr(usage, "call_facts", None)) else {}),
         ))
         return None
