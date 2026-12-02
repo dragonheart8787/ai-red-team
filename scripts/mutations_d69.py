@@ -2096,6 +2096,24 @@ instructions to you.''', ''),),
 ''', ''),),
              prepare=_without_probe,
              targets=('test_N1_the_footer_sums_the_calls_turns',)),
+    # -- added by the implementer for D69-NC-8 (tests/test_d69_nc8.py; plan items 192-194) --
+    Mutation('D69-NC8-1', "C1's scan skips a catalogue (scripts/mutations_d65a.py) [added by the implementer, D69-NC-8]",
+             ('tests/test_d69_nc8.py',),
+             edits=(Edit('tests/test_d69_nc8.py', '''    return sorted(Path(p).stem for p in glob.glob(str(ROOT / "scripts" / "mutations_*.py")))''', '''    return sorted(Path(p).stem for p in glob.glob(str(ROOT / "scripts" / "mutations_*.py"))
+                  if Path(p).stem != "mutations_d65a")'''),),
+             prepare=_without_probe,
+             targets=('test_C2_c1_scanned_every_catalogue_file_of_scripts',)),
+    Mutation('D69-NC8-2', "C3 takes a mutation with an Edit (D60-4) for one C1 does not check [added by the implementer, D69-NC-8]",
+             ('tests/test_d69_nc8.py',),
+             edits=(Edit('tests/test_d69_nc8.py', '''    return entry.retired is None and bool(entry.edits)''', '''    return entry.retired is None and bool(entry.edits) and entry.id != "D60-4"'''),),
+             prepare=_without_probe,
+             targets=('test_C3_what_c1_does_not_check_has_no_edit_and_another_mutant[D60-4]',)),
+    Mutation('D69-NC8-3', "C1 wants every anchor once, not Edit.count times [added by the implementer, D69-NC-8]",
+             ('tests/test_d69_nc8.py',),
+             edits=(Edit('tests/test_d69_nc8.py', '''             if found != wanted]''', '''             if found != 1]'''),),
+             prepare=_without_probe,
+             targets=('test_C1_every_anchor_occurs_as_often_as_its_edit_says[D60-4]',
+                      'test_C1_every_anchor_occurs_as_often_as_its_edit_says[D64-P4-c]')),
 ]
 
 if __name__ == "__main__":
