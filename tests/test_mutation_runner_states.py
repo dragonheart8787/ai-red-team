@@ -83,5 +83,5 @@ def test_e8_is_retired_and_sl2_an_accepted_survivor_with_their_summaries_kept():
     e8, sl2 = by_id["D69-SR-E8"], by_id["D69-SL-2"]
     assert e8.retired and e8.retired in e8.summary and e8.accepted_survivor is None
     assert sl2.accepted_survivor and sl2.accepted_survivor in sl2.summary and sl2.retired is None
-    assert [m.id for m in mutations_d69.CATALOGUE if m.retired] == ["D69-SR-E8"]
+    assert [m.id for m in mutations_d69.CATALOGUE if m.retired] == ["D69-SR-E8", "D69-NC7-1", "D69-NC7-2", "D69-NC7-3"]  # noqa: E501
     assert [m.id for m in mutations_d69.CATALOGUE if m.accepted_survivor] == ["D69-SL-2"]
