@@ -191,6 +191,9 @@ class WorkerCall:
     cache_creation_input_tokens: int = 0
     cache_read_input_tokens: int = 0
     credential_expires_at_present: bool = False
+    #: D69-NC-9 (plan item 196): the task the call was made for, set by the harness's adapter
+    #: (``harness/loop_adapter.py``, ``work``); None outside the harness.
+    task_id: str | None = None
 
 
 class WorkerRefusal(ValueError):

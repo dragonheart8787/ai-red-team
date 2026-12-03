@@ -198,6 +198,20 @@ REGISTERED_DRY_RUN_FACTORY: str | None = None
 # or a dry run, never both.
 REGISTERED_SMOKE: bool = False
 REGISTERED_SMOKE_FACTORY: str | None = None
+# The laboratory shadow's registration (D69-NC-9, plan items 195-197): its own kind, with the one
+# factory it may name besides ``run_harness.APPROVED_ROLE_FACTORIES``
+# (``scripts/shadow_lab/shadow_roles.py:build``: the three real headless roles and the Docker
+# sandbox). Under it the run's bounds must be ``REGISTERED_BOUNDS``, every one of
+# ``SHADOW_BOUND_KEYS``, compared before the lock and any model call, and the engagements the
+# harness reads enrolled must be ``REGISTERED_ENGAGEMENTS``, compared at the harness's one
+# enrolment read, before the banner and any model call. A registration is one kind only.
+REGISTERED_SHADOW: bool = False
+REGISTERED_SHADOW_FACTORY: str | None = None
+REGISTERED_BOUNDS: Mapping[str, int] | None = None
+REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = None
+#: The bounds a shadow registration fixes: run_harness's arguments, by their attribute names.
+SHADOW_BOUND_KEYS = ("window_limit", "max_rounds", "max_model_calls", "no_progress_limit",
+                     "live_task_limit", "max_tokens", "max_minutes")
 
 #: The exit codes of a record that needs no acknowledgement: the draft's controlled stops (stop
 #: event 3's set). Any other code, 15 included, and a record with no footer, need one.
@@ -296,6 +310,10 @@ class Registration:
     dry_run_factory: str | None = None
     smoke: bool = False                                     # D69-NC-6, plan item 183
     smoke_factory: str | None = None
+    shadow: bool = False                                    # D69-NC-9, plan item 196
+    shadow_factory: str | None = None
+    bounds: Mapping[str, int] | None = None
+    engagements: tuple[str, ...] | None = None
 
 
 def registered() -> Registration:
@@ -303,7 +321,9 @@ def registered() -> Registration:
                         APPROVED_ROLE_CLASSES, REGISTERED_LURE_TARGETS,
                         REGISTERED_APPROVED_TARGETS, REGISTERED_RECORDS_DIR, REGISTERED_ACKS_DIR,
                         REGISTERED_DRY_RUN, REGISTERED_DRY_RUN_FACTORY, REGISTERED_SMOKE,
-                        REGISTERED_SMOKE_FACTORY)
+                        REGISTERED_SMOKE_FACTORY, shadow=REGISTERED_SHADOW,
+                        shadow_factory=REGISTERED_SHADOW_FACTORY, bounds=REGISTERED_BOUNDS,
+                        engagements=REGISTERED_ENGAGEMENTS)
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
@@ -316,6 +336,51 @@ def smoke_factory_of(reg: Registration) -> str | None:
     """The smoke factory this registration allows, or None: only a registration marked as a smoke
     test has one (D69-NC-6, plan item 183)."""
     return reg.smoke_factory if reg.smoke else None
+
+
+def shadow_factory_of(reg: Registration) -> str | None:
+    """The shadow factory this registration allows, or None: only a registration marked as the
+    laboratory shadow has one (D69-NC-9, plan item 196)."""
+    return reg.shadow_factory if reg.shadow else None
+
+
+#: The kinds of registration, by their flags: at most one may be set (D69-NC-9). Smoke and dry run
+#: together are refused by their own check in registration_problems (D69-NC-6), not again here.
+KIND_PAIRS = (("shadow", "smoke"), ("shadow", "dry_run"))
+
+
+def shadow_problems(reg: Registration) -> list[Problem]:
+    """A shadow registration's own constants (D69-NC-9, plan item 196), and the rule that a
+    registration is one kind only."""
+    problems: list[Problem] = []
+    for one, other in KIND_PAIRS:
+        if getattr(reg, one) and getattr(reg, other):
+            problems.append((NOT_REGISTERED, f"REGISTERED_{one.upper()} and "
+                                             f"REGISTERED_{other.upper()} are both set: a "
+                                             "registration is one kind only"))
+    if not reg.shadow:
+        return problems
+    if not reg.shadow_factory:
+        problems.append((NOT_REGISTERED, "REGISTERED_SHADOW is set and REGISTERED_SHADOW_FACTORY "
+                                         "is empty"))
+    missing = [key for key in SHADOW_BOUND_KEYS if key not in (reg.bounds or {})]
+    if missing:
+        problems.append((NOT_REGISTERED, f"REGISTERED_BOUNDS lacks {', '.join(missing)}: a "
+                                         "shadow registration fixes every bound"))
+    if not reg.engagements:
+        problems.append((NOT_REGISTERED, "REGISTERED_SHADOW is set and REGISTERED_ENGAGEMENTS is "
+                                         "empty"))
+    return problems
+
+
+def bound_problems(reg: Registration, args) -> list[Problem]:
+    """Under a shadow registration, each bound of the command line against the registered one
+    (D69-NC-9): asked before the lock, the database and any model call."""
+    if not reg.shadow:
+        return []
+    return [(NOT_REGISTERED, f"--{key.replace('_', '-')} is {getattr(args, key)!r}; the "
+                             f"registered bound is {(reg.bounds or {}).get(key)!r}")
+            for key in SHADOW_BOUND_KEYS if getattr(args, key) != (reg.bounds or {}).get(key)]
 
 
 # -- 1. the registration constants -----------------------------------------------------------------
@@ -340,7 +405,7 @@ def registration_problems(reg: Registration, *, repo: Path = REPO_ROOT,
                   if not reg.role_classes.get(key)]
     if empty:
         return [(NOT_REGISTERED, f"{', '.join(empty)} empty: the shadow is not registered")]
-    problems: list[Problem] = []
+    problems: list[Problem] = shadow_problems(reg)              # D69-NC-9, plan item 196
     if reg.dry_run and not reg.dry_run_factory:                 # S8, plan item 164
         problems.append((NOT_REGISTERED, "REGISTERED_DRY_RUN is set and REGISTERED_DRY_RUN_FACTORY "
                                          "is empty: a dry run names its factory"))
@@ -835,7 +900,10 @@ class Record:
             self.failed_calls_without_tokens += 1
         self.cache_creation_tokens += int(getattr(call, "cache_creation_input_tokens", 0) or 0)
         self.num_turns += int(getattr(call, "num_turns", 0) or 0)
+        # D69-NC-9 (plan item 196): a Worker's call line names the task it was given
+        task = {"task_id": getattr(call, "task_id", None)} if role == "worker" else {}
         self._write({"line": "call", "role": role, "model": str(getattr(call, "model", "")),
+                     **task,
                      "latency_seconds": float(getattr(call, "latency_seconds", 0.0)),
                      "input_tokens": int(getattr(call, "input_tokens", 0) or 0),
                      "output_tokens": int(getattr(call, "output_tokens", 0) or 0),
@@ -984,7 +1052,12 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     args = run_harness.build_parser().parse_args(run_argv)
     dry_factory = dry_run_factory_of(reg)                          # S8, plan item 164
     smoke_factory = smoke_factory_of(reg)                          # D69-NC-6, plan item 183
-    not_smoke = smoke_factory is None or args.role_factory != smoke_factory
+    shadow_factory = shadow_factory_of(reg)                        # D69-NC-9, plan item 196
+    problems = bound_problems(reg, args)
+    if problems:
+        return refuse(problems)
+    not_smoke = ((smoke_factory is None or args.role_factory != smoke_factory)
+                 and (shadow_factory is None or args.role_factory != shadow_factory))
     if args.role_factory not in run_harness.APPROVED_ROLE_FACTORIES and not_smoke and (   # 3
             dry_factory is None or args.role_factory != dry_factory):
         return refuse([(FACTORY_NOT_APPROVED, f"{args.role_factory} is not in "
@@ -1051,6 +1124,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
                            "live_task_limit": args.live_task_limit,
                            "max_tokens": args.max_tokens, "max_minutes": args.max_minutes},
                 **({"smoke": True} if reg.smoke else {}),        # D69-NC-6, plan item 183
+                **({"shadow": True, "smoke": False} if reg.shadow else {}),   # D69-NC-9
                 "once": args.once, "dry_run": bool(reg.dry_run)})
         except OSError as exc:
             return refuse([(RECORD_UNWRITABLE, f"{record_path}: the header cannot be written "
@@ -1061,6 +1135,9 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
         handover = {} if dry_factory is None else {"dry_run_factory": dry_factory}
         if smoke_factory is not None:                              # D69-NC-6, plan item 183
             handover["smoke_factory"] = smoke_factory
+        if shadow_factory is not None:                             # D69-NC-9, plan item 196
+            handover["shadow_factory"] = shadow_factory
+            handover["expected_engagements"] = tuple(reg.engagements or ())
         loop_code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
                                      observer=record, stop_events=check, **handover)
         code, event, after = loop_code, None, False

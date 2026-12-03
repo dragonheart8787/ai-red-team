@@ -198,6 +198,7 @@ def test_F2_the_factory_is_accepted_only_under_a_shadow_registration_naming_it(
     code = run_shadow.main(_argv(tmp_path / "a.jsonl"), registration=_shadow_registration(),
                            git=_Git(), lock=lock)
     assert code == 2 and lock.asked == 1, capsys.readouterr().err     # stopped at the lock
+    capsys.readouterr()
     compliant.BUILT.clear()
     lock = _Lock(False)
     code = run_shadow.main(_argv(tmp_path / "b.jsonl"),

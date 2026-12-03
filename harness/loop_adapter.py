@@ -41,7 +41,7 @@ from dataclasses import dataclass
 
 from agents.base_agent import ProposedAction, ProposedTask
 from agents.llm.supervisor_base import BaseSupervisor
-from agents.llm.worker_base import BaseWorker, ScopeCandidate
+from agents.llm.worker_base import BaseWorker, ScopeCandidate, WorkerCall
 from control_plane.api.function_api import (
     claim_task,
     complete_task,
@@ -189,9 +189,15 @@ class LoopAdapter:
         task = self._tasks.get(task_id)
         if task is None:
             raise LookupError(f"task {task_id} was not planned by this adapter")
+        calls = getattr(self._worker, "calls", None)
+        before = len(calls) if isinstance(calls, list) else None
         proposal = self._worker.propose(
             task=task, candidates=snap.candidates,
             observations=snap.round.observations_for_task(), task_id=task_id)
+        if before is not None:               # D69-NC-9 (plan item 196): the task on the call
+            for index in range(before, len(calls)):
+                if isinstance(calls[index], WorkerCall):
+                    calls[index] = dataclasses.replace(calls[index], task_id=task_id)
         if proposal is None:
             return WorkResult(refusal=True)
         return WorkResult(proposal=proposal, action=proposal.action)
