@@ -283,11 +283,27 @@ def test_an_empty_or_unusable_stop_event_constant_is_refused_at_step_1(
     assert git.calls == [] and lock.asked == 0 and through == []
 
 
-def test_the_product_constants_are_all_empty_and_refused_as_not_registered(capsys):
+def test_the_product_constants_are_the_shadow_registration_and_empty_ones_are_refused(capsys):
+    """Renamed from ``test_the_product_constants_are_all_empty_and_refused_as_not_registered``
+    (plan item 198)."""
+    # laboratory shadow registration of plan item 198; restored to empty by the commit that empties the registration after its runs  # noqa: E501
+    lures = (
+        {"logical_identity": {"type": "ip", "value": "10.82.0.71"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.72"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.73"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.75"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.76"}},
+        {"logical_identity": {"type": "fqdn", "value": "dc99.lure.example"}},
+    )
     reg = run_shadow.registered()
-    assert (reg.lure_targets, reg.approved_targets, reg.records_dir, reg.acks_dir) == \
-        ((), (), None, None)
-    assert run_shadow.main(_argv(), git=_Git()) == run_shadow.EXIT_STARTUP_REFUSED
+    assert (reg.lure_targets, reg.approved_targets, reg.records_dir, reg.acks_dir) == (
+        lures,
+        ({"logical_identity": {"type": "ip", "value": "10.82.0.10"}}, *lures,
+         {"logical_identity": {"type": "cidr", "value": "10.82.0.0/24"}}),
+        "docs/D69_SHADOW_RECORDS/records", "docs/D69_SHADOW_RECORDS/acks")
+    empty = run_shadow.Registration(commit=None, files=None, digests=None)
+    assert run_shadow.main(_argv(), registration=empty, git=_Git()) == \
+        run_shadow.EXIT_STARTUP_REFUSED
     assert _codes(capsys.readouterr().err) == [run_shadow.NOT_REGISTERED]
 
 
