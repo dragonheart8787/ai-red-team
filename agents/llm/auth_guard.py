@@ -213,8 +213,22 @@ REVIEWED_REFUSE_3 = (
     "CLAUDE_GATEWAY_IDP_CONNECT_BY_HOSTNAME",
     "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
 )
+#: D69-NC-10 (plan item 200): the same scan on the installed CLI 2.1.336, the names in neither
+#: list: all refused, none kept, as item 165 did. The last was found by the same search with a
+#: looser boundary: it is the scan's kind of name behind a prefix, the Bedrock bearer token
+#: (``AWS_BEARER_TOKEN_BEDROCK``) as a GitHub Action input, listed beside it by the CLI.
+REVIEWED_REFUSE_4 = (
+    "CLAUDE_CODE_HOST_FIRST_TURN_PLUGIN_FETCH_TIMEOUT_MS",
+    "CLAUDE_CODE_HOST_KEEPS_ROUTE",
+    "CLAUDE_CODE_HOST_KEPT_ENV",
+    "CLAUDE_CODE_HOST_NARROWS_SERVED_SETTINGS",
+    "CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN",
+    "CLAUDE_RUNNER_HOST_DISABLES_AUTO_MODE",
+    "INPUT_AWS_BEARER_TOKEN_BEDROCK",
+)
 BILLING_VARIABLES: tuple[str, ...] = (DECIDED + SAME_KIND + REVIEWED_REFUSE
-                                       + REVIEWED_REFUSE_2 + REVIEWED_REFUSE_3)
+                                       + REVIEWED_REFUSE_2 + REVIEWED_REFUSE_3
+                                       + REVIEWED_REFUSE_4)
 
 #: Found by the same search and kept, each with the evidence for it (plan item 145, B4).
 REVIEWED_KEEP: Mapping[str, str] = {
@@ -381,8 +395,8 @@ def login_problems(status: Mapping[str, object]) -> list[str]:
 #: The version of the installed CLI the name lists were reviewed on (plan items 145 and 147). A CLI
 #: of another version may read names the lists do not hold: the lists and this constant are
 #: reviewed again together, and until then the shadow runner refuses (``cli_version_unreviewed``).
-#: Reviewed again on 2.1.332 (plan item 165).
-REVIEWED_CLI_VERSION = "2.1.332"
+#: Reviewed again on 2.1.332 (plan item 165), and on 2.1.336 (D69-NC-10, plan item 200).
+REVIEWED_CLI_VERSION = "2.1.336"
 VERSION_ARGS = ("--version",)
 VERSION_QUERY_TIMEOUT_SECONDS = 30.0
 #: ``claude --version`` prints the version, optionally followed by `` (Claude Code)``.

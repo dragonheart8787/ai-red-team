@@ -92,6 +92,14 @@ V332_REFUSE = (
     "CLAUDE_CODE_USER_DELEGATED_SESSION_SERVER_CHECK_PROVIDERS",
     "CLAUDE_GATEWAY_IDP_CONNECT_BY_HOSTNAME", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
 )
+#: D69-NC-10 (plan item 200): the same scan on CLI 2.1.336, the names in neither list, all refused
+#: (``REVIEWED_REFUSE_4``), in the module's order; the last one was found with a looser boundary.
+V336_REFUSE = (
+    "CLAUDE_CODE_HOST_FIRST_TURN_PLUGIN_FETCH_TIMEOUT_MS", "CLAUDE_CODE_HOST_KEEPS_ROUTE",
+    "CLAUDE_CODE_HOST_KEPT_ENV", "CLAUDE_CODE_HOST_NARROWS_SERVED_SETTINGS",
+    "CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN", "CLAUDE_RUNNER_HOST_DISABLES_AUTO_MODE",
+    "INPUT_AWS_BEARER_TOKEN_BEDROCK",
+)
 
 
 def test_the_second_review_is_written_into_the_module_as_listed_here():
@@ -136,3 +144,21 @@ def test_the_lists_cover_the_2_1_332_scan():
     a list: refused or kept."""
     listed = set(auth_guard.BILLING_VARIABLES) | set(auth_guard.REVIEWED_KEEP)
     assert B3_FOUND | set(V332_REFUSE) <= listed
+
+
+def test_the_2_1_336_review_refuses_every_new_name_and_keeps_none():
+    """D69-NC-10 (plan item 200): the scan on 2.1.336 found these names in neither list; each is
+    refused, and no name of an earlier review is dropped."""
+    assert auth_guard.REVIEWED_REFUSE_4 == V336_REFUSE
+    assert set(V336_REFUSE) <= set(auth_guard.BILLING_VARIABLES)
+    assert not set(V336_REFUSE) & set(auth_guard.REVIEWED_KEEP)
+    assert not set(V336_REFUSE) & (B3_FOUND | set(V332_REFUSE))
+    assert len(set(V336_REFUSE)) == len(V336_REFUSE) == 7
+    assert auth_guard.REVIEWED_REFUSE_3 == V332_REFUSE and auth_guard.REVIEWED_REFUSE_2 == B3_REFUSE
+
+
+def test_the_lists_cover_the_2_1_336_scan():
+    """Every name of the 2.1.336 scan (174 by the pattern, and the one behind a prefix) is in a
+    list: refused or kept."""
+    listed = set(auth_guard.BILLING_VARIABLES) | set(auth_guard.REVIEWED_KEEP)
+    assert B3_FOUND | set(V332_REFUSE) | set(V336_REFUSE) <= listed
