@@ -175,7 +175,7 @@ from scripts.shadow_lab import shadow_roles  # noqa: E402 - the shadow's registr
 # commit and emptied by a commit after its runs. ``scripts/run_shadow.py`` is not a registered file:
 # this commit changes it, so its bytes differ from the registered commit's (the integrity guard
 # records the two code files' hashes and does not compare them).
-REGISTERED_COMMIT: str | None = "c09c3cb7e94c68a6d06b8db36a6cded11cf6b4b4"
+REGISTERED_COMMIT: str | None = "b58e5c26f8c1993eeac7f20589e0ceb705205ab8"
 REGISTERED_FILES: tuple[str, ...] | None = (
     "scripts/shadow_lab/shadow_roles.py", "agents/llm/headless.py", "agents/llm/auth_guard.py",
     "agents/llm/claude_code_headless_supervisor.py", "agents/llm/claude_code_headless_worker.py",

@@ -161,7 +161,7 @@ def test_the_four_constants_are_the_shadow_registration_and_empty_ones_are_refus
     from agents.llm.claude_code_headless_supervisor import ClaudeCodeHeadlessSupervisor
     from agents.llm.claude_code_headless_worker import ClaudeCodeHeadlessWorker
     from tool_gateway.sandbox import DockerSandbox
-    assert run_shadow.REGISTERED_COMMIT == "c09c3cb7e94c68a6d06b8db36a6cded11cf6b4b4"
+    assert run_shadow.REGISTERED_COMMIT == "b58e5c26f8c1993eeac7f20589e0ceb705205ab8"
     assert run_shadow.REGISTERED_FILES == (
         "scripts/shadow_lab/shadow_roles.py", "agents/llm/headless.py", "agents/llm/auth_guard.py",
         "agents/llm/claude_code_headless_supervisor.py",
