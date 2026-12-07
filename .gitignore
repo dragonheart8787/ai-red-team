@@ -26,3 +26,6 @@ htmlcov/
 # Local evidence artifacts (§4.4 raw store)
 evidence_store/
 .mutation-journal.json
+
+# The shadow's pinned CLI (D69-NC-11, plan items 202-203): downloaded from the npm registry, never committed
+tools/claude-cli/
