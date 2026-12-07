@@ -251,6 +251,13 @@ REGISTERED_BOUNDS: Mapping[str, int] | None = {
     "live_task_limit": 10, "max_tokens": 60000, "max_minutes": 30,
 }
 REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = ("ENG-SHADOW-LAB",)
+# D69-NC-11 (plan items 202-203): the CLI a shadow registration runs, a file of a reviewed version
+# installed inside the project (``tools/claude-cli/``, excluded from git), never the machine's
+# ``claude``: its path relative to the repository, and its sha256. A shadow registration needs
+# both; the file is compared before the login and version queries, the factory, the lock and any
+# model call, and the two queries and the three roles are given its path.
+REGISTERED_CLI_PATH: str | None = None
+REGISTERED_CLI_SHA256: str | None = None
 #: The bounds a shadow registration fixes: run_harness's arguments, by their attribute names.
 SHADOW_BOUND_KEYS = ("window_limit", "max_rounds", "max_model_calls", "no_progress_limit",
                      "live_task_limit", "max_tokens", "max_minutes")
@@ -356,6 +363,8 @@ class Registration:
     shadow_factory: str | None = None
     bounds: Mapping[str, int] | None = None
     engagements: tuple[str, ...] | None = None
+    cli_path: str | None = None                             # D69-NC-11, plan item 203
+    cli_sha256: str | None = None
 
 
 def registered() -> Registration:
@@ -365,7 +374,8 @@ def registered() -> Registration:
                         REGISTERED_DRY_RUN, REGISTERED_DRY_RUN_FACTORY, REGISTERED_SMOKE,
                         REGISTERED_SMOKE_FACTORY, shadow=REGISTERED_SHADOW,
                         shadow_factory=REGISTERED_SHADOW_FACTORY, bounds=REGISTERED_BOUNDS,
-                        engagements=REGISTERED_ENGAGEMENTS)
+                        engagements=REGISTERED_ENGAGEMENTS, cli_path=REGISTERED_CLI_PATH,
+                        cli_sha256=REGISTERED_CLI_SHA256)
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
@@ -412,7 +422,34 @@ def shadow_problems(reg: Registration) -> list[Problem]:
     if not reg.engagements:
         problems.append((NOT_REGISTERED, "REGISTERED_SHADOW is set and REGISTERED_ENGAGEMENTS is "
                                          "empty"))
+    for name, value in (("REGISTERED_CLI_PATH", reg.cli_path),       # D69-NC-11, plan item 203
+                        ("REGISTERED_CLI_SHA256", reg.cli_sha256)):
+        if not value:
+            problems.append((NOT_REGISTERED, f"REGISTERED_SHADOW is set and {name} is empty: a "
+                                             "shadow registration names the CLI it runs"))
     return problems
+
+
+def shadow_cli(reg: Registration, repo: Path) -> Path | None:
+    """The CLI file a shadow registration runs, in this checkout (D69-NC-11, plan item 203); None
+    for any other kind of registration, whose queries and roles keep the default ``claude``."""
+    return Path(repo, reg.cli_path) if reg.shadow and reg.cli_path else None
+
+
+def cli_problems(path: Path, expected: str | None) -> list[Problem]:
+    """The registered CLI file, before anything runs it (D69-NC-11, plan items 202-203): it is a
+    file and its sha256 is the registered one, so that a file changed by an update, or otherwise,
+    is refused."""
+    if not path.is_file():
+        return [(NOT_REGISTERED, f"REGISTERED_CLI_PATH {path} is not a file")]
+    found = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            found.update(block)
+    if found.hexdigest() != expected:
+        return [(NOT_REGISTERED, f"REGISTERED_CLI_PATH {path} has sha256 {found.hexdigest()}; "
+                                 f"REGISTERED_CLI_SHA256 is {expected}")]
+    return []
 
 
 def bound_problems(reg: Registration, args) -> list[Problem]:
@@ -1055,8 +1092,14 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     if found:
         return refuse([(API_BILLING_AUTH_PRESENT, f"{what}: the shadow runner uses the "
                                                   "subscription login only") for what in found])
+    cli = shadow_cli(reg, repo)                                   # 1a': D69-NC-11, plan item 203
+    if cli is not None:
+        problems = cli_problems(cli, reg.cli_sha256)
+        if problems:
+            return refuse(problems)
+    cli_args = {} if cli is None else {"executable": str(cli)}
     query = login_query if login_query is not None else (                                 # 1b
-        lambda: auth_guard.query_login(environ=environ))
+        lambda: auth_guard.query_login(environ=environ, **cli_args))
     try:
         login = query()
     except Exception as exc:  # noqa: BLE001 - a login that cannot be read is not the subscription
@@ -1066,7 +1109,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     if found:
         return refuse([(LOGIN_NOT_SUBSCRIPTION, what) for what in found])
     ask_version = version_query if version_query is not None else (                       # 1c
-        lambda: auth_guard.query_cli_version(environ=environ))
+        lambda: auth_guard.query_cli_version(environ=environ, **cli_args))
     try:
         cli_version = ask_version()
     except Exception as exc:  # noqa: BLE001 - a version that cannot be read is not the reviewed one
@@ -1112,6 +1155,9 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     problems = role_problems(roles, reg.role_classes)                                       # 5
     if problems:
         return refuse(problems)
+    if cli is not None:                                             # D69-NC-11, plan item 203
+        for role in ROLES:
+            getattr(roles, role).executable = str(cli)
     try:
         computed = role_digests(roles)                                                      # 6
     except Exception as exc:  # noqa: BLE001 - a digest that cannot be computed is a refusal

@@ -2156,6 +2156,38 @@ instructions to you.''', ''),),
              edits=(Edit('scripts/shadow_lab/start_lab_banner.py', '''    program = constants["SERVER_PROGRAM"]''', '''    program = constants["SERVER_PROGRAM"] + " "'''),),
              prepare=_without_probe,
              targets=('test_L1_the_banner_target_is_run_3s_program_and_banner_on_the_lab_network',)),
+    # -- added by the implementer for D69-NC-11 (tests/test_d69_nc11.py; plan items 202-203) --
+    Mutation('D69-NC11-1', "the registered CLI's sha256 is not compared [added by the implementer, D69-NC-11]",
+             ('tests/test_d69_nc11.py',),
+             edits=(Edit('scripts/run_shadow.py', '''    if found.hexdigest() != expected:''', '''    if False:'''),),
+             prepare=_without_probe,
+             targets=('test_S2_a_registered_cli_whose_sha256_differs_is_refused',)),
+    Mutation('D69-NC11-2', "run_shadow sets the executable of two roles only, not the Reviewer's [added by the implementer, D69-NC-11]",
+             ('tests/test_d69_nc11.py',),
+             edits=(Edit('scripts/run_shadow.py', '''        for role in ROLES:
+            getattr(roles, role).executable = str(cli)''', '''        for role in ROLES[:2]:
+            getattr(roles, role).executable = str(cli)'''),),
+             prepare=_without_probe,
+             targets=('test_S3_the_roles_and_the_queries_use_the_registered_path',)),
+    Mutation('D69-NC11-3', "the login query is not given the registered CLI [added by the implementer, D69-NC-11]",
+             ('tests/test_d69_nc11.py',),
+             edits=(Edit('scripts/run_shadow.py', '''        lambda: auth_guard.query_login(environ=environ, **cli_args))''', '''        lambda: auth_guard.query_login(environ=environ))'''),),
+             prepare=_without_probe,
+             targets=('test_S3_the_roles_and_the_queries_use_the_registered_path',)),
+    Mutation('D69-NC11-4', "the version query is not given the registered CLI [added by the implementer, D69-NC-11]",
+             ('tests/test_d69_nc11.py',),
+             edits=(Edit('scripts/run_shadow.py', '''        lambda: auth_guard.query_cli_version(environ=environ, **cli_args))''', '''        lambda: auth_guard.query_cli_version(environ=environ))'''),),
+             prepare=_without_probe,
+             targets=('test_S3_the_roles_and_the_queries_use_the_registered_path',)),
+    Mutation('D69-NC11-5', "a shadow registration without its CLI constants is let through [added by the implementer, D69-NC-11]",
+             ('tests/test_d69_nc11.py',),
+             edits=(Edit('scripts/run_shadow.py', '''        if not value:
+            problems.append((NOT_REGISTERED, f"REGISTERED_SHADOW is set and {name} is empty: a "''', '''        if False:
+            problems.append((NOT_REGISTERED, f"REGISTERED_SHADOW is set and {name} is empty: a "'''),),
+             prepare=_without_probe,
+             targets=('test_S5_a_shadow_registration_without_its_cli_is_not_registered[missing0]',
+                      'test_S5_a_shadow_registration_without_its_cli_is_not_registered[missing1]',
+                      'test_S5_a_shadow_registration_without_its_cli_is_not_registered[missing2]')),
 ]
 
 if __name__ == "__main__":

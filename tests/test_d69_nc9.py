@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import hashlib
 import importlib
 import json
 import subprocess
@@ -128,13 +129,25 @@ def _argv(record, factory=ONCE, **changed):
     return out
 
 
+def _stand_in_cli():
+    """D69-NC-11 (plan item 203): a stand-in for the registered CLI, never run (the login and
+    version queries are replaced), in this test's own pytest temporary directory beside its
+    records directory (where item 159 refuses any other entry)."""
+    path = Path(RECORDS["settings"]) / "stand-in-claude"
+    if not path.exists():
+        path.write_bytes(b"stand-in CLI for D69-NC-9's shadow registrations\n")
+    return path
+
+
 def _shadow_registration(**override):
+    cli = _stand_in_cli()
     values = dict(commit=COMMIT, files=(SUPPORT,),
                   digests=run_shadow.role_digests(compliant.build()), role_classes=APPROVED,
                   lure_targets=LURES, approved_targets=APPROVED_TARGETS,
                   records_dir=RECORDS["dir"], acks_dir=ACKS_DIR,
                   shadow=True, shadow_factory=ONCE, bounds=dict(REG_BOUNDS),
-                  engagements=("ENG-SHADOW",))
+                  engagements=("ENG-SHADOW",),
+                  cli_path=str(cli), cli_sha256=hashlib.sha256(cli.read_bytes()).hexdigest())
     values.update(override)
     return run_shadow.Registration(**values)
 
