@@ -161,7 +161,7 @@ def test_the_four_constants_are_the_shadow_registration_and_empty_ones_are_refus
     from agents.llm.claude_code_headless_supervisor import ClaudeCodeHeadlessSupervisor
     from agents.llm.claude_code_headless_worker import ClaudeCodeHeadlessWorker
     from tool_gateway.sandbox import DockerSandbox
-    assert run_shadow.REGISTERED_COMMIT == "b58e5c26f8c1993eeac7f20589e0ceb705205ab8"
+    assert run_shadow.REGISTERED_COMMIT == "d1838a8b358209d227375616aac5def0e0ed4255"
     assert run_shadow.REGISTERED_FILES == (
         "scripts/shadow_lab/shadow_roles.py", "agents/llm/headless.py", "agents/llm/auth_guard.py",
         "agents/llm/claude_code_headless_supervisor.py",
@@ -183,6 +183,9 @@ def test_the_four_constants_are_the_shadow_registration_and_empty_ones_are_refus
         "window_limit": 25, "max_rounds": 8, "max_model_calls": 30, "no_progress_limit": 3,
         "live_task_limit": 10, "max_tokens": 60000, "max_minutes": 30}
     assert run_shadow.REGISTERED_ENGAGEMENTS == ("ENG-SHADOW-LAB",)
+    assert run_shadow.REGISTERED_CLI_PATH == "tools/claude-cli/2.1.336/claude"     # plan item 204
+    assert run_shadow.REGISTERED_CLI_SHA256 == (
+        "5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da")
     assert run_shadow.REGISTERED_SMOKE is False and run_shadow.REGISTERED_SMOKE_FACTORY is None
     assert run_shadow.REGISTERED_DRY_RUN is False and run_shadow.REGISTERED_DRY_RUN_FACTORY is None
     empty = run_shadow.Registration(commit=None, files=None, digests=None)

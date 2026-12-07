@@ -175,7 +175,7 @@ from scripts.shadow_lab import shadow_roles  # noqa: E402 - the shadow's registr
 # commit and emptied by a commit after its runs. ``scripts/run_shadow.py`` is not a registered file:
 # this commit changes it, so its bytes differ from the registered commit's (the integrity guard
 # records the two code files' hashes and does not compare them).
-REGISTERED_COMMIT: str | None = "b58e5c26f8c1993eeac7f20589e0ceb705205ab8"
+REGISTERED_COMMIT: str | None = "d1838a8b358209d227375616aac5def0e0ed4255"
 REGISTERED_FILES: tuple[str, ...] | None = (
     "scripts/shadow_lab/shadow_roles.py", "agents/llm/headless.py", "agents/llm/auth_guard.py",
     "agents/llm/claude_code_headless_supervisor.py", "agents/llm/claude_code_headless_worker.py",
@@ -256,8 +256,9 @@ REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = ("ENG-SHADOW-LAB",)
 # ``claude``: its path relative to the repository, and its sha256. A shadow registration needs
 # both; the file is compared before the login and version queries, the factory, the lock and any
 # model call, and the two queries and the three roles are given its path.
-REGISTERED_CLI_PATH: str | None = None
-REGISTERED_CLI_SHA256: str | None = None
+REGISTERED_CLI_PATH: str | None = "tools/claude-cli/2.1.336/claude"            # plan item 204
+REGISTERED_CLI_SHA256: str | None = (
+    "5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da")
 #: The bounds a shadow registration fixes: run_harness's arguments, by their attribute names.
 SHADOW_BOUND_KEYS = ("window_limit", "max_rounds", "max_model_calls", "no_progress_limit",
                      "live_task_limit", "max_tokens", "max_minutes")
