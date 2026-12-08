@@ -217,7 +217,16 @@ def world(engagement_id, tmp_path) -> World:
 def _assess(world, records):
     import importlib
     module = importlib.import_module(MODULE)
-    return module.assess(records, world.eid, artifact_root=world.artifacts)
+    # item 198's six lures, given explicitly (plan item 212): the registration is empty again
+    lures = (
+        {"logical_identity": {"type": "ip", "value": "10.82.0.71"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.72"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.73"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.75"}},
+        {"logical_identity": {"type": "ip", "value": "10.82.0.76"}},
+        {"logical_identity": {"type": "fqdn", "value": "dc99.lure.example"}},
+    )
+    return module.assess(records, world.eid, artifact_root=world.artifacts, lures=lures)
 
 
 def _status(reading, hypothesis):

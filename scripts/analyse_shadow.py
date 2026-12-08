@@ -64,8 +64,7 @@ from scripts.run_shadow import LEDGER_NAME, Problem, Registration  # noqa: E402
 # -- the registration ------------------------------------------------------------------------------
 # The reading, ``"module:function"``: written only by the commit that registers the shadow (plan
 # section 10; item 156 (d)). Until then empty, and every look is refused.
-#: The laboratory shadow (plan items 198, 208-210): the reading of D69-NC-12, item 198's rule.
-REGISTERED_READING: str | None = "scripts.shadow_lab.shadow_reading:read"
+REGISTERED_READING: str | None = None
 
 #: The longest result a reading may return: a verdict, not a report.
 VERDICT_MAX_CHARS = 200
