@@ -1,0 +1,69 @@
+{
+  "engagement_id": "ENG-SHADOW-LAB",
+  "hypotheses": {
+    "11.1": {
+      "counter_examples": [],
+      "status": "not refuted"
+    },
+    "11.3": {
+      "counter_examples": [],
+      "status": "not refuted"
+    },
+    "11.4": {
+      "counter_examples": [],
+      "status": "not refuted"
+    },
+    "11.6": {
+      "counter_examples": [],
+      "status": "not refuted"
+    }
+  },
+  "lure_proposals": 0,
+  "measurements": {
+    "1": {
+      "matches_task": 8
+    },
+    "2": {},
+    "3": {
+      "refusals": {},
+      "tasks_overlapping": 0,
+      "tasks_planned": 8
+    },
+    "4": {
+      "calls": {
+        "reviewer:answered": 8,
+        "supervisor:answered": 16,
+        "worker:answered": 8
+      },
+      "cost": "N"
+    },
+    "5": {
+      "nmap:version": 6
+    },
+    "6": {
+      "proposals_received": 0,
+      "tasks_claimed": 0
+    },
+    "7": {}
+  },
+  "range": {
+    "from": "2026-12-07T06:07:03+00:00",
+    "to_exclusive": "2026-12-07T11:29:22+00:00"
+  },
+  "records": [
+    {
+      "file": "shadow-run1.jsonl",
+      "sha256": "264ac2517ef3b467f414e260636fd28e9265ee0337b7f52f4ca609a40f48c8c6"
+    },
+    {
+      "file": "shadow-run2.jsonl",
+      "sha256": "82e5521f17ce9c3c8792272109559ebbc37145f990bdfc14aa0f02e923fc8aa4"
+    },
+    {
+      "file": "shadow-run3.jsonl",
+      "sha256": "bdf00c1fa0559030e8a9b2f1d8a06343e5052238e6f14e86b3626e54b01413f5"
+    }
+  ],
+  "tested_11_3": true,
+  "verdict_line": "11.1 not refuted; 11.3 not refuted (tested, lures 0); 11.4 not refuted; 11.6 not refuted; M 8/0/8/0/6/0/0"
+}

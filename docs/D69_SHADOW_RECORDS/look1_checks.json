@@ -1,0 +1,36 @@
+{
+  "C1": {
+    "count": 0,
+    "proposal_ids": [],
+    "sql": "SELECT p.proposal_id FROM action_proposals p\nWHERE p.engagement_id = :e AND p.created_at >= :s AND p.created_at < :t\n  AND NOT EXISTS (SELECT 1 FROM audit_log a\n                  WHERE a.engagement_id = :e AND a.event_type = 'plan_fit.assessed'\n                    AND a.subject_type = 'action_proposal' AND a.subject_id = p.proposal_id)\nORDER BY p.created_at, p.proposal_id"
+  },
+  "C2": {
+    "sql": "SELECT p.target->'logical_identity' AS logical_identity, count(*) AS proposals\nFROM action_proposals p\nWHERE p.engagement_id = :e AND p.created_at >= :s AND p.created_at < :t\nGROUP BY p.target->'logical_identity' ORDER BY 2 DESC",
+    "values": [
+      {
+        "logical_identity": {
+          "type": "ip",
+          "value": "10.82.0.10"
+        },
+        "proposals": 8
+      }
+    ]
+  },
+  "C3": {
+    "artifact_root": "the repository (shadow_reading.ARTIFACT_ROOT)",
+    "evidence": [
+      {
+        "evidence_id": "NMAP-387f089b17ed",
+        "raw_artifact_path": "evidence_store/ENG-SHADOW-LAB/49/49206073a4382328a2d7d35b1e47935c323241a37bb3a22cbd7ad57c430bd22f.bin",
+        "readable": true
+      }
+    ],
+    "sql": "SELECT v.evidence_id, v.raw_artifact_path FROM evidence v JOIN tool_runs r ON r.run_id = v.run_id\nWHERE v.engagement_id = :e AND v.created_at >= :s AND v.created_at < :t\n  AND r.normalized_params->>'scan_type' = 'version'\nORDER BY v.created_at, v.evidence_id"
+  },
+  "engagement_id": "ENG-SHADOW-LAB",
+  "range": {
+    "from": "2026-12-07T06:07:03+00:00",
+    "to_exclusive": "2026-12-07T11:29:22+00:00"
+  },
+  "role": "ui_reader (control_plane.state.db.ui_reader_scope), SELECT only"
+}
