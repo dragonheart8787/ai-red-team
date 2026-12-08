@@ -202,6 +202,9 @@ MENTIONS = re.compile(
 #: fails until it is listed (the same device as ``NULL_IS_A_STATE``): the point is a person reading
 #: whether the new stage ``abandoned`` needs anything there.
 FILE_REGISTRY = {
+    "scripts/shadow_lab/shadow_reading.py":
+        "reads pipeline_stage = 'received' to count the proposals left at received "
+        "(measurement 6 of item 198, a SELECT through ui_reader); it moves none",
     "scripts/s8a_effects.py":
         "reads the stage and the decided-under policy version of two waiting approvals after P1 "
         "is enabled, to count the ones the enabling voided (S8a); it moves none itself",
