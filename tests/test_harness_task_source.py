@@ -131,6 +131,8 @@ class _Rows:
                 "evidence_id": r.evidence_id, "run_id": r.run_id, "tool": r.tool,
                 "derived_view": r.derived_view, "scan_type": r.scan_type,
                 "requested_target": r.requested_target,
+                "proposal_decision": r.proposal_decision,
+                "proposal_introduced_by_untrusted": r.proposal_introduced_by_untrusted,
             }
             for r in self._rows
         ]

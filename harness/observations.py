@@ -52,6 +52,12 @@ list is then the hosts it was *told* to scan, not the ones that responded. Only 
 the proposal, and the two are not the same claim. Unknown counts as not-ping: a NULL
 ``run_id``, a missing run row, a missing or non-``ping`` value all collect nothing.
 
+D69-NC-13 adds one more fact, and keeps it apart from ``observed_identities``: the target a run
+was *asked* for, as ``Observation.allowed_run_target``, set only when the core-written rows say
+the run's proposal was decided ``ALLOW`` directly and its stored discovery was not introduced
+(``allowed_run_target`` below). The window joins that proposal only when evidence, run and
+proposal are of one engagement, and reads its two columns strictly.
+
 Nothing here writes, and nothing here creates a task, claims one, proposes an action or
 completes one.
 """
@@ -91,6 +97,12 @@ class EvidenceWindowRow:
     derived_view: Mapping[str, Any]
     scan_type: str | None
     requested_target: str | None
+    #: D69-NC-13: ``action_proposals.decision`` of the proposal that produced the run, joined only
+    #: when evidence, run and proposal are of one engagement; None when not joined.
+    proposal_decision: str | None = None
+    #: D69-NC-13: that proposal's ``discovery->'introduced_by_untrusted'`` as JSON decoded it (a
+    #: missing key or no join is None); only the value ``False`` counts.
+    proposal_introduced_by_untrusted: object = None
 
 
 _WINDOW_SQL = """
@@ -99,9 +111,14 @@ _WINDOW_SQL = """
            e.tool,
            e.derived_view,
            r.normalized_params->>'scan_type' AS scan_type,
-           r.normalized_params->>'target' AS requested_target
+           r.normalized_params->>'target' AS requested_target,
+           p.decision AS proposal_decision,
+           p.discovery->'introduced_by_untrusted' AS proposal_introduced_by_untrusted
       FROM evidence e
       LEFT JOIN tool_runs r ON r.run_id = e.run_id
+      LEFT JOIN action_proposals p ON p.proposal_id = r.proposal_id
+                                  AND p.engagement_id = r.engagement_id
+                                  AND r.engagement_id = e.engagement_id
      ORDER BY e.created_at DESC, e.evidence_id DESC
      LIMIT :limit
 """
@@ -127,6 +144,8 @@ def read_evidence_window(conn: Connection, *, limit: int) -> tuple[EvidenceWindo
             derived_view=row["derived_view"],
             scan_type=row["scan_type"],
             requested_target=row["requested_target"],
+            proposal_decision=row["proposal_decision"],
+            proposal_introduced_by_untrusted=row["proposal_introduced_by_untrusted"],
         )
         for row in rows
     )
@@ -162,6 +181,27 @@ def observed_identities(row: EvidenceWindowRow) -> tuple[str, ...]:
     return tuple(found)
 
 
+def allowed_run_target(row: EvidenceWindowRow) -> str | None:
+    """D69-NC-13: the run's requested target, when the run establishes it; else None.
+
+    Only when every fact is present and says so: a run (``run_id``), whose proposal was joined in
+    the same engagement and decided exactly ``ALLOW`` -- not HUMAN_APPROVAL and then approved,
+    which keeps ``decision = 'HUMAN_APPROVAL'`` -- and whose stored discovery has
+    ``introduced_by_untrusted`` exactly ``False``, and a non-empty requested target. Whether that
+    target is the proposed one, by canonical identity, is ``_discovery_provenance``'s step 2b.
+    """
+    if row.run_id is None:
+        return None
+    if row.proposal_decision != "ALLOW":
+        return None
+    if row.proposal_introduced_by_untrusted is not False:
+        return None
+    target = row.requested_target
+    if not isinstance(target, str) or not target.strip():
+        return None
+    return target
+
+
 def observation_from_evidence(row: EvidenceWindowRow) -> Observation:
     """One evidence row as the Worker's Observation."""
     content = json.dumps(
@@ -174,6 +214,7 @@ def observation_from_evidence(row: EvidenceWindowRow) -> Observation:
         evidence_id=row.evidence_id,
         run_id=row.run_id,
         observed_identities=observed_identities(row),
+        allowed_run_target=allowed_run_target(row),
     )
 
 

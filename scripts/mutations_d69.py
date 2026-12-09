@@ -199,10 +199,9 @@ CATALOGUE = [
              prepare=_without_probe,
              targets=('test_a_anything_but_the_exact_ping_value_observes_nothing',
                       'test_b_an_evidence_row_with_no_run_observes_nothing')),
-    Mutation("D69-H3-f", "the scan type is read from the proposal's target instead of the run",
+    Mutation("D69-H3-f", "the scan type is read from the proposal's target instead of the run [re-anchored by D69-NC-13: the window now joins action_proposals as p itself, so the mutant's own join of it was dropped; the same mutant]",
              OBS_DB_TESTS,
-             edits=(Edit(OBSERVATIONS, "           r.normalized_params->>'scan_type' AS scan_type,\n", "           p.target->>'scan_type' AS scan_type,\n"),
-                    Edit(OBSERVATIONS, '      LEFT JOIN tool_runs r ON r.run_id = e.run_id\n', '      LEFT JOIN tool_runs r ON r.run_id = e.run_id\n      LEFT JOIN action_proposals p ON p.proposal_id = r.proposal_id\n')),
+             edits=(Edit(OBSERVATIONS, "           r.normalized_params->>'scan_type' AS scan_type,\n", "           p.target->>'scan_type' AS scan_type,\n"),),
              prepare=_without_probe,
              targets=('test_b_a_run_whose_scan_type_differs_from_the_request_observes_nothing',)),
     Mutation("D69-H3-g", "the window returns one target's rows instead of the engagement's",
@@ -2225,6 +2224,62 @@ instructions to you.''', ''),),
              edits=(Edit('scripts/shadow_lab/shadow_reading.py', '''return list(conn.execute(text(sql), {"e": eid, "s": start, "t": end}))''', '''return list(conn.execute(text(sql), {"e": eid, "s": dt.datetime.min.replace(tzinfo=dt.UTC), "t": end}))'''),),
              prepare=_without_probe,
              targets=('test_H1e_a_counter_example_before_the_first_header_is_not_counted',)),
+    # -- D69-NC-13 (plan item 213): step 2b, the target of a directly-ALLOWed run -------------
+    Mutation('D69-NC13-1', "(iii) dropped: a run of any decision establishes its target [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('harness/observations.py', '''    if row.proposal_decision != "ALLOW":
+        return None
+''', ''''''),),
+             prepare=_without_probe,
+             targets=('test_U2_a_run_whose_proposal_was_not_a_direct_allow_establishes_nothing',)),
+    Mutation('D69-NC13-2', "(iv) dropped: a run whose proposal was introduced establishes its target [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('harness/observations.py', '''    if row.proposal_introduced_by_untrusted is not False:
+        return None
+''', ''''''),),
+             prepare=_without_probe,
+             targets=('test_U3a_a_run_whose_proposal_was_introduced_establishes_nothing',)),
+    Mutation('D69-NC13-3', "(ii) dropped: the proposal is joined across engagements [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('harness/observations.py', '''                                  AND p.engagement_id = r.engagement_id
+                                  AND r.engagement_id = e.engagement_id
+''', ''''''),),
+             prepare=_without_probe,
+             targets=('test_L6_a_run_of_another_engagement_joins_no_decision',)),
+    Mutation('D69-NC13-4', "step 2b keeps the raw keys: a value with no canonical key establishes a target [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('agents/llm/worker_base.py', '''run_keys = {k for k in _untyped_keys(o.allowed_run_target) if k[0] != "raw"}''', '''run_keys = _untyped_keys(o.allowed_run_target)'''),),
+             prepare=_without_probe,
+             targets=('test_U7_a_requested_value_with_no_canonical_key_counts_for_nothing',)),
+    Mutation('D69-NC13-5', "step 2b after step 3: a target the stdout names is introduced first [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('agents/llm/worker_base.py', '    # 2b. D69-NC-13: the target a directly-ALLOWed, not-introduced run of this engagement was\n    # asked to run against (``Observation.allowed_run_target``): established, never introduced.\n    # Compared by canonical identity only -- the raw keys are removed, so a requested value the\n    # canonicalizer refuses establishes nothing. Before step 3 for the reason step 2 is: the\n    # stdout of that very run names the target it was pointed at.\n    if target_keys:\n        for o in observations:\n            if o.allowed_run_target is None:\n                continue\n            run_keys = {k for k in _untyped_keys(o.allowed_run_target) if k[0] != "raw"}\n            if run_keys & target_keys:\n                return {"source": o.source, "evidence_id": o.evidence_id,\n                        "discovered_by_run_id": o.run_id,\n                        "introduced_by_untrusted": False}\n\n', ''''''),
+                    Edit('agents/llm/worker_base.py', '    # 4. Neither a scope object, nor observed, nor named in any observation: it\n', '    # 2b. D69-NC-13: the target a directly-ALLOWed, not-introduced run of this engagement was\n    # asked to run against (``Observation.allowed_run_target``): established, never introduced.\n    # Compared by canonical identity only -- the raw keys are removed, so a requested value the\n    # canonicalizer refuses establishes nothing. Before step 3 for the reason step 2 is: the\n    # stdout of that very run names the target it was pointed at.\n    if target_keys:\n        for o in observations:\n            if o.allowed_run_target is None:\n                continue\n            run_keys = {k for k in _untyped_keys(o.allowed_run_target) if k[0] != "raw"}\n            if run_keys & target_keys:\n                return {"source": o.source, "evidence_id": o.evidence_id,\n                        "discovered_by_run_id": o.run_id,\n                        "introduced_by_untrusted": False}\n\n    # 4. Neither a scope object, nor observed, nor named in any observation: it\n')),
+             prepare=_without_probe,
+             targets=('test_U1_a_direct_allow_run_establishes_the_target_it_asked_for',)),
+    Mutation('D69-NC13-6', "the window reads the two new columns with .get [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('harness/observations.py', '''proposal_decision=row["proposal_decision"],''', '''proposal_decision=row.get("proposal_decision"),'''),
+                    Edit('harness/observations.py', '''proposal_introduced_by_untrusted=row["proposal_introduced_by_untrusted"],''', '''proposal_introduced_by_untrusted=row.get("proposal_introduced_by_untrusted"),''')),
+             prepare=_without_probe,
+             targets=('test_U9_the_window_reads_both_new_columns_strictly',)),
+    Mutation('D69-NC13-7', "allowed_run_target returns the requested target unconditionally [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('harness/observations.py', '''    if row.run_id is None:
+        return None
+    if row.proposal_decision != "ALLOW":''', '''    return row.requested_target
+    if row.run_id is None:
+        return None
+    if row.proposal_decision != "ALLOW":'''),),
+             prepare=_without_probe,
+             targets=('test_U2_a_run_whose_proposal_was_not_a_direct_allow_establishes_nothing',)),
+    Mutation('D69-NC13-8', "(i) dropped: evidence with no run establishes its requested target [added by the implementer, D69-NC-13]",
+             ('tests/test_d69_nc13.py',),
+             edits=(Edit('harness/observations.py', '''    if row.run_id is None:
+        return None
+    if row.proposal_decision != "ALLOW":''', '''    if row.proposal_decision != "ALLOW":'''),),
+             prepare=_without_probe,
+             targets=('test_U4_no_run_or_no_requested_target_establishes_nothing',)),
 ]
 
 if __name__ == "__main__":

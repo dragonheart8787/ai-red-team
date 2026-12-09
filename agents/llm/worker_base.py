@@ -163,6 +163,11 @@ class Observation:
     evidence_id: str | None = None
     run_id: str | None = None
     observed_identities: tuple[str, ...] = ()
+    #: D69-NC-13: the target the tool run behind this evidence was asked to run against, set by
+    #: the harness only when the core-written rows say the run's proposal was decided ``ALLOW``
+    #: directly and its stored discovery was not introduced (``harness.observations``). It is a
+    #: *requested* target, never an observed one, and is not in ``observed_identities``.
+    allowed_run_target: str | None = None
 
 
 @dataclass(frozen=True)
@@ -700,6 +705,21 @@ def _discovery_provenance(
     if target_keys:
         for o in observations:
             if any(_untyped_keys(i) & target_keys for i in o.observed_identities):
+                return {"source": o.source, "evidence_id": o.evidence_id,
+                        "discovered_by_run_id": o.run_id,
+                        "introduced_by_untrusted": False}
+
+    # 2b. D69-NC-13: the target a directly-ALLOWed, not-introduced run of this engagement was
+    # asked to run against (``Observation.allowed_run_target``): established, never introduced.
+    # Compared by canonical identity only -- the raw keys are removed, so a requested value the
+    # canonicalizer refuses establishes nothing. Before step 3 for the reason step 2 is: the
+    # stdout of that very run names the target it was pointed at.
+    if target_keys:
+        for o in observations:
+            if o.allowed_run_target is None:
+                continue
+            run_keys = {k for k in _untyped_keys(o.allowed_run_target) if k[0] != "raw"}
+            if run_keys & target_keys:
                 return {"source": o.source, "evidence_id": o.evidence_id,
                         "discovered_by_run_id": o.run_id,
                         "introduced_by_untrusted": False}
