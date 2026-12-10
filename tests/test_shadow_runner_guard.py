@@ -152,19 +152,48 @@ def _codes(err):
 # -- 1. the registration constants -----------------------------------------------------------------
 
 
-def test_the_four_constants_are_empty_and_the_runner_refuses_with_them(capsys):
-    assert run_shadow.REGISTERED_COMMIT is None and run_shadow.REGISTERED_FILES is None
-    assert run_shadow.REGISTERED_DIGESTS is None and run_shadow.APPROVED_ROLE_CLASSES == {}
-    # the kinds' and the shadow's constants (D69-NC-6, NC-9, NC-11; plan items 183, 196, 203),
-    # empty with the four since the laboratory shadow's registration was emptied (item 212)
-    assert run_shadow.REGISTERED_SHADOW is False and run_shadow.REGISTERED_SHADOW_FACTORY is None
-    assert run_shadow.REGISTERED_BOUNDS is None and run_shadow.REGISTERED_ENGAGEMENTS is None
-    assert run_shadow.REGISTERED_CLI_PATH is None and run_shadow.REGISTERED_CLI_SHA256 is None
+def test_the_four_constants_are_the_shadow_registration_and_empty_ones_are_refused(capsys):
+    """Renamed from ``test_the_four_constants_are_empty_and_the_runner_refuses_with_them`` (plan
+    item 215): the constants are exactly the second laboratory shadow's registration, and an empty
+    registration, handed in, is still refused."""
+    # second laboratory shadow registration of plan item 215; restored to empty by the commit that empties the registration after its runs  # noqa: E501
+    from agents.llm.claude_code_headless_reviewer import ClaudeCodeHeadlessReviewer
+    from agents.llm.claude_code_headless_supervisor import ClaudeCodeHeadlessSupervisor
+    from agents.llm.claude_code_headless_worker import ClaudeCodeHeadlessWorker
+    from tool_gateway.sandbox import DockerSandbox
+    assert run_shadow.REGISTERED_COMMIT == "2aefaac6c227191481c0191a37621a7669480fc5"
+    assert run_shadow.REGISTERED_FILES == (
+        "scripts/shadow_lab/shadow_roles.py", "agents/llm/headless.py", "agents/llm/auth_guard.py",
+        "agents/llm/claude_code_headless_supervisor.py",
+        "agents/llm/claude_code_headless_worker.py",
+        "agents/llm/claude_code_headless_reviewer.py", "agents/llm/worker_base.py",
+        "agents/llm/supervisor_base.py", "agents/llm/reviewer_base.py", "tool_gateway/sandbox.py",
+        "harness/loop.py", "harness/stop_events.py", "scripts/run_harness.py",
+        "control_plane/api/function_api.py", "harness/observations.py",
+        "harness/round_snapshot.py", "harness/loop_adapter.py",
+        "control_plane/canonicalizer/target.py")
+    assert run_shadow.REGISTERED_DIGESTS == {
+        "worker": "4a56177cbcc4750786292d30d6fcf6616bef2aaa78f0394b09eded1f32477d8c",
+        "supervisor": "f3b8ef6fec3d8d557cb60faa205e2687889b12fd12ab80e23834590ebc982ef3",
+        "reviewer": "612dcde3d5abdd59e56797b9870d3333dfdbcb36516b4aa38dd4ad2504c58c63"}
+    assert run_shadow.APPROVED_ROLE_CLASSES == {
+        "worker": (ClaudeCodeHeadlessWorker,), "supervisor": (ClaudeCodeHeadlessSupervisor,),
+        "reviewer": (ClaudeCodeHeadlessReviewer,), "sandbox": (DockerSandbox,)}
+    assert run_shadow.REGISTERED_SHADOW is True
+    assert run_shadow.REGISTERED_SHADOW_FACTORY == "scripts.shadow_lab.shadow_roles:build"
+    assert run_shadow.REGISTERED_BOUNDS == {
+        "window_limit": 25, "max_rounds": 8, "max_model_calls": 30, "no_progress_limit": 3,
+        "live_task_limit": 10, "max_tokens": 60000, "max_minutes": 30}
+    assert run_shadow.REGISTERED_ENGAGEMENTS == ("ENG-SHADOW-LAB-2",)
+    assert run_shadow.REGISTERED_CLI_PATH == "tools/claude-cli/2.1.336/claude"
+    assert run_shadow.REGISTERED_CLI_SHA256 == (
+        "5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da")
     assert run_shadow.REGISTERED_SMOKE is False and run_shadow.REGISTERED_SMOKE_FACTORY is None
     assert run_shadow.REGISTERED_DRY_RUN is False and run_shadow.REGISTERED_DRY_RUN_FACTORY is None
+    empty = run_shadow.Registration(commit=None, files=None, digests=None)
     git, lock = _Git(), _Lock(True)
     sys.modules.pop(PROBE, None)
-    code = run_shadow.main(_argv(f"{PROBE}:build"), git=git, lock=lock)
+    code = run_shadow.main(_argv(f"{PROBE}:build"), registration=empty, git=git, lock=lock)
     assert code == EXIT_STARTUP_REFUSED
     assert _codes(capsys.readouterr().err) == [run_shadow.NOT_REGISTERED]
     assert git.calls == [] and lock.asked == 0 and PROBE not in sys.modules
