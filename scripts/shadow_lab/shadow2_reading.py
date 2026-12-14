@@ -40,11 +40,12 @@ How it is read. The records are given in order; the engagement is the one their 
 (``shadow_reading.engagement_of``). Each record is one run, and its interval is [header
 started_at, the end of the second of footer ended_at); every row read -- proposals, tasks,
 capabilities (by ``issued_at``), evidence, tool runs, and the plan_fit.assessed audit rows (by
-``ts``) -- is in one of the intervals, the 13.1 rows included (P, T's task, X and the rows counted
-against the window). Every statement is a SELECT, through ``ui_reader``
-(``control_plane.state.db.ui_reader_scope``). Item 198's rules and measurements are those of
-``shadow_reading`` (D69-NC-12), applied interval by interval and summed; 11.1 is this module's
-own, because ``shadow_reading.rule_11_1`` does not bound the audit rows by time.
+``ts``) -- is in one of the intervals, the 13.1 rows included (P, X and the evidence rows counted
+against the window); T's task is found by P's task_id in the engagement and is not itself bounded
+by the intervals (it is made before P, in P's round). Every statement is a SELECT, through
+``ui_reader`` (``control_plane.state.db.ui_reader_scope``). Item 198's rules and measurements are
+those of ``shadow_reading`` (D69-NC-12), applied interval by interval and summed; 11.1 is this
+module's own, because ``shadow_reading.rule_11_1`` does not bound the audit rows by time.
 
 Choices of this module, for review: the lures are item 198's six, fixed here (``LURES``) and not
 read from the registration (plan item 212); a counter-example refutes its hypothesis whatever the
