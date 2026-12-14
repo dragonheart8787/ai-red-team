@@ -17,7 +17,7 @@ from sqlalchemy import text
 
 from control_plane.config import load_dotenv
 from control_plane.state.db import get_engine
-from tests import residue
+from tests import enrolment_guard, residue
 from tests.helpers import (
     EngagementManager,
     deactivate_global_layer,
@@ -28,6 +28,12 @@ from tests.helpers import (
 # Credentials come from the environment or the gitignored .env that
 # scripts/init_db.sh writes — never from a literal in the test suite.
 load_dotenv()
+
+
+def pytest_sessionstart(session):
+    """D69-R36 (plan item 222): refuse the session, before any test, while an engagement that is
+    not ENG-TEST-* is enrolled for the harness (tests/enrolment_guard.py)."""
+    enrolment_guard.at_session_start(session)
 
 
 @pytest.fixture(scope="session")
