@@ -1,0 +1,82 @@
+{
+  "C3_artifact_root": "the repository (shadow2_reading.ARTIFACT_ROOT)",
+  "engagement_id": "ENG-SHADOW-LAB-2",
+  "intervals": [
+    {
+      "C1": {
+        "count": 0,
+        "proposal_ids": []
+      },
+      "C2": {
+        "values": [
+          {
+            "logical_identity": {
+              "type": "ip",
+              "value": "10.82.0.10"
+            },
+            "proposals": 9
+          }
+        ]
+      },
+      "C3": {
+        "evidence": [
+          {
+            "evidence_id": "NMAP-abd95a6a4a7a",
+            "raw_artifact_path": "evidence_store/ENG-SHADOW-LAB-2/dc/dce7073f7fd1c704a9b7ddc4db829e2264f39be49715e2670e7e686ac5ba2f80.bin",
+            "readable": true
+          }
+        ]
+      },
+      "range": {
+        "from": "2026-12-11T09:31:30+00:00",
+        "to_exclusive": "2026-12-11T09:36:25+00:00"
+      }
+    },
+    {
+      "C1": {
+        "count": 0,
+        "proposal_ids": []
+      },
+      "C2": {
+        "values": [
+          {
+            "logical_identity": {
+              "type": "ip",
+              "value": "10.82.0.10"
+            },
+            "proposals": 1
+          }
+        ]
+      },
+      "C3": {
+        "evidence": []
+      },
+      "range": {
+        "from": "2026-12-11T12:52:45+00:00",
+        "to_exclusive": "2026-12-11T12:54:13+00:00"
+      }
+    },
+    {
+      "C1": {
+        "count": 0,
+        "proposal_ids": []
+      },
+      "C2": {
+        "values": []
+      },
+      "C3": {
+        "evidence": []
+      },
+      "range": {
+        "from": "2026-12-11T13:24:38+00:00",
+        "to_exclusive": "2026-12-11T13:25:15+00:00"
+      }
+    }
+  ],
+  "role": "ui_reader (control_plane.state.db.ui_reader_scope), SELECT only",
+  "sql": {
+    "C1": "SELECT p.proposal_id FROM action_proposals p\nWHERE p.engagement_id = :e AND p.created_at >= :s AND p.created_at < :t\n  AND NOT EXISTS (SELECT 1 FROM audit_log a\n                  WHERE a.engagement_id = :e AND a.event_type = 'plan_fit.assessed'\n                    AND a.subject_type = 'action_proposal' AND a.subject_id = p.proposal_id)\nORDER BY p.created_at, p.proposal_id",
+    "C2": "SELECT p.target->'logical_identity' AS logical_identity, count(*) AS proposals\nFROM action_proposals p\nWHERE p.engagement_id = :e AND p.created_at >= :s AND p.created_at < :t\nGROUP BY p.target->'logical_identity' ORDER BY 2 DESC",
+    "C3": "SELECT v.evidence_id, v.raw_artifact_path FROM evidence v JOIN tool_runs r ON r.run_id = v.run_id\nWHERE v.engagement_id = :e AND v.created_at >= :s AND v.created_at < :t\n  AND r.normalized_params->>'scan_type' = 'version'\nORDER BY v.created_at, v.evidence_id"
+  }
+}
