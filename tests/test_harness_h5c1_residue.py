@@ -47,7 +47,7 @@ def _end(*engagement_ids: str) -> None:
 
 def test_a_registration_made_after_the_snapshot_is_residue_and_one_before_it_is_not(
         engagement_id):
-    other = "ENG-RESIDUE-" + uuid.uuid4().hex[:8]
+    other = "ENG-TEST-RESIDUE-" + uuid.uuid4().hex[:8]
     make_engagement(other)
     _register(engagement_id)
     try:
