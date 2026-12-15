@@ -88,11 +88,13 @@ from harness.signals import SignalFlag, install  # noqa: E402
 WATCHDOG_INTERVAL = 2.0
 
 #: The only role factories ``run`` accepts: the tests' two scripted factories (no model, no real
-#: sandbox). ``--role-factory`` is compared with this tuple, as a string, before the lock is taken
-#: and before the factory's module is imported; any other is refused with exit 10. Adding a factory
-#: of real roles is a numbered change the owner authorizes (plan items 98 (a), 101 (b), 110 and
-#: 131), not an argument of this script.
-APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build")
+#: sandbox) and the operator console's simulation (no model, a sandbox that is a constant; the
+#: owner's authorization of 2026-12-15, plan item 224). ``--role-factory`` is compared with this
+#: tuple, as a string, before the lock is taken and before the factory's module is imported; any
+#: other is refused with exit 10. Adding a factory of real roles is a numbered change the owner
+#: authorizes (plan items 98 (a), 101 (b), 110 and 131), not an argument of this script.
+APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build",
+                           "operator_console.simulation:build")
 
 
 # -- the observer (plan item 140): only when one is given; with none, nothing below is used --------

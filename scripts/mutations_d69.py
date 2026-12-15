@@ -103,6 +103,7 @@ atexit.register(_remove_probe)       # and this one leaves nothing behind either
 OBSERVATIONS = "harness/observations.py"
 OBS_TESTS = ("tests/test_harness_observations.py",)
 OBS_DB_TESTS = ("tests/test_harness_observations_db.py",)
+UI1_TESTS = ("tests/test_d69_ui1.py",)
 
 CATALOGUE = [
     Mutation("D69-H2-1", "the candidate builder does not filter allowed_actions",
@@ -1054,7 +1055,9 @@ CATALOGUE = [
              targets=('test_an_unapproved_factory_is_not_imported',)),
     Mutation('D69-AF-3', 'APPROVED_ROLE_FACTORIES holds one more, arbitrary, entry [added by the implementer, approved-factory gate]',
              ('tests/test_harness_approved_factory.py',),
-             edits=(Edit('scripts/run_harness.py', '''APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build")''', '''APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build", "anything:at_all")'''),),
+             edits=(Edit('scripts/run_harness.py', '''APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build",
+                           "operator_console.simulation:build")''', '''APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build",
+                           "operator_console.simulation:build", "anything:at_all")'''),),
              prepare=_without_probe,
              targets=('test_the_approved_factories_are_exactly_the_two_scripted_ones',)),
     # -- added by the implementer for S5, design 11.11 (tests/test_harness_shadow_report_reads.py) --
@@ -1833,8 +1836,10 @@ CATALOGUE = [
              targets=('test_a_factory_string_that_is_not_the_registered_dry_run_factory_is_refused',)),
     Mutation('D69-S8-3', "the dry-run factory is added to run_harness.APPROVED_ROLE_FACTORIES [review layer's task, item 164]",
              S8_TESTS,
-             edits=(Edit(HARNESS, """APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build")
+             edits=(Edit(HARNESS, """APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build",
+                           "operator_console.simulation:build")
 """, """APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_roles:build",
+                           "operator_console.simulation:build",
                            "scripts.shadow_lab.dryrun_roles:build")
 """),),
              prepare=_without_probe,
@@ -2359,6 +2364,59 @@ instructions to you.''', ''),),
              edits=(Edit('tests/enrolment_guard.py', '        _say(session, _unreachable(exc))\n        return\n', '        pytest.exit(_unreachable(exc), returncode=EXIT_CODE)\n'),),
              prepare=_without_probe,
              targets=('test_G4_a_connection_error_lets_the_session_go_on_with_one_line',)),
+
+    # -- D69-UI-1 (plan item 224): the operator console's backend, simulation mode -------------
+    Mutation('D69-UI1-1', 'the token check is taken out of the guard [added by the implementer, D69-UI-1]',
+             UI1_TESTS,
+             edits=(Edit('operator_console/app.py', '            if not hmac.compare_digest(supplied, secret):\n', '            if False and not hmac.compare_digest(supplied, secret):\n'),),
+             prepare=_without_probe,
+             targets=('test_S2_every_api_route_wants_the_token',)),
+    Mutation('D69-UI1-2', 'the token is compared with != instead of hmac.compare_digest [added by the implementer, D69-UI-1]',
+             UI1_TESTS,
+             edits=(Edit('operator_console/app.py', '            if not hmac.compare_digest(supplied, secret):\n', '            if supplied != secret:\n'),),
+             prepare=_without_probe,
+             targets=('test_S2_the_token_is_compared_with_hmac_compare_digest',)),
+    Mutation('D69-UI1-3', 'the Host check is taken out of the guard [added by the implementer, D69-UI-1]',
+             UI1_TESTS,
+             edits=(Edit('operator_console/app.py', '        if request.headers.get("host", "") not in hosts:\n', '        if False:\n'),),
+             prepare=_without_probe,
+             targets=('test_S3_a_host_that_is_not_the_apps_own_is_a_400',)),
+    Mutation('D69-UI1-4', 'the Origin check is taken out of the guard [added by the implementer, D69-UI-1]',
+             UI1_TESTS,
+             edits=(Edit('operator_console/app.py', '        if origin is not None and origin not in origins:\n', '        if False:\n'),),
+             prepare=_without_probe,
+             targets=('test_S4_a_cross_site_origin_is_a_403',)),
+    Mutation('D69-UI1-5', 'the launcher accepts 0.0.0.0 (it still binds loopback, so the mutation run exposes nothing) [added by the implementer, D69-UI-1]',
+             UI1_TESTS,
+             edits=(Edit('operator_console/__main__.py', 'ACCEPTED_HOSTS = ("127.0.0.1", "::1")', 'ACCEPTED_HOSTS = ("127.0.0.1", "::1", "0.0.0.0")'),
+                    Edit('operator_console/__main__.py', 'host=args.host, port=args.port,', 'host="127.0.0.1", port=args.port,')),
+             prepare=_without_probe,
+             targets=('test_S1_a_refused_host_ends_non_zero_without_a_token_and_without_listening',)),
+    Mutation('D69-UI1-6', 'the runner withdraws only after a run that ended with 0, not in every case [added by the implementer, D69-UI-1]',
+             UI1_TESTS,
+             edits=(Edit('operator_console/runner.py', '    finally:\n        if enrolled:\n', '    finally:\n        if enrolled and code == 0:\n'),),
+             prepare=_without_probe,
+             targets=('test_S10_a_sigterm_before_the_harness_takes_the_signals_still_withdraws',
+                      'test_S10_a_fault_inside_the_run_still_withdraws')),
+    Mutation('D69-UI1-7', 'the simulation sandbox calls DockerSandbox (the run is limited to the structure cell: the mutant is never executed) [added by the implementer, D69-UI-1]',
+             ('tests/test_d69_ui1.py::test_S6_the_simulation_imports_no_socket_docker_process_or_http_and_names_no_docker',),
+             edits=(Edit('operator_console/simulation.py', 'from tool_gateway.sandbox import SandboxResult\n', 'from tool_gateway.sandbox import DockerSandbox, SandboxResult\n'),
+                    Edit('operator_console/simulation.py', '''        return SandboxResult(0, SANDBOX_STDOUT, "", False, 1.5,
+                             tuple(kwargs.get("network_allowlist") or ()), IMAGE)''', '        return DockerSandbox().run(**kwargs)')),
+             prepare=_without_probe,
+             targets=('test_S6_the_simulation_imports_no_socket_docker_process_or_http_and_names_no_docker',)),
+    Mutation('D69-UI1-8', 'the approved list holds one more, arbitrary, string [added by the implementer, D69-UI-1]',
+             ('tests/test_d69_ui1.py::test_S8_the_approved_factories_are_the_two_old_ones_and_the_simulation',
+              'tests/test_d69_ui1.py::test_S8_a_string_that_is_not_listed_is_refused_before_the_lock',
+              'tests/test_d69_ui1.py::test_S8_the_simulation_factory_gets_as_far_as_the_lock'),
+             edits=(Edit('scripts/run_harness.py', '                           "operator_console.simulation:build")', '                           "operator_console.simulation:build", "anything:at_all")'),),
+             prepare=_without_probe,
+             targets=('test_S8_the_approved_factories_are_the_two_old_ones_and_the_simulation',)),
+    Mutation('D69-UI1-9', 'the engagement id of every route is any string [added by the implementer, D69-UI-1]',
+             UI1_TESTS,
+             edits=(Edit('operator_console/app.py', 'PathParam(pattern=r"^ENG-SIM-[0-9a-f]{12}$")', 'PathParam(pattern=r"^.*$")'),),
+             prepare=_without_probe,
+             targets=('test_S13_a_path_parameter_that_does_not_match_its_pattern_is_a_422',)),
 ]
 
 if __name__ == "__main__":

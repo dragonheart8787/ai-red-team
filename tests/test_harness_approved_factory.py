@@ -25,6 +25,7 @@ UNAPPROVED = f"{PROBE}:build"
 REFUSAL = "refused: the role factory is not an approved one"
 H5C2 = "tests.harness_h5c2_roles:build"
 H7 = "tests.harness_h7_roles:build"
+OPERATOR_CONSOLE = "operator_console.simulation:build"   # plan item 224
 
 
 class _HeldElsewhere:
@@ -49,7 +50,7 @@ def _refused_argv() -> list[str]:
 def test_the_approved_factories_are_exactly_the_two_scripted_ones():
     approved = run_harness.APPROVED_ROLE_FACTORIES
     assert isinstance(approved, tuple)
-    assert sorted(approved) == sorted([H5C2, H7])
+    assert sorted(approved) == sorted([H5C2, H7, OPERATOR_CONSOLE])
 
 
 def test_the_probe_is_a_real_module_that_could_be_imported():
