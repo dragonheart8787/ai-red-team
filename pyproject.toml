@@ -36,10 +36,14 @@ dev = [
     # is genuinely an SRV query for the AD locator record -- never used by
     # any shipped code, only by that one test's own verification.
     "dnspython>=2.6",
-    # D69-UI-2 (plan item 227): tests/test_d69_ui2.py drives headless Chromium on 127.0.0.1 only,
-    # at the version of the project's browser image (tool_gateway/images/browser.Dockerfile). Never
-    # used by shipped code.
-    "playwright==1.56.0",
+    # D69-UI-2 (plan items 227, 230): the host's Playwright, used by tests/test_d69_ui2.py alone
+    # (headless Chromium on 127.0.0.1 only) and by no shipped code. The browser image
+    # (tool_gateway/images/browser.Dockerfile, and tool_gateway/browser_runner.py inside it) installs
+    # and uses its own Playwright; the two need not be the same version. 1.61.0 because CI's runner is
+    # Ubuntu 26.04: 1.56 refuses it (CI #399: "Playwright does not support chromium on
+    # ubuntu26.04-x64"), and the release notes of 1.61.0 say "Playwright now supports Ubuntu
+    # 26.04" (microsoft/playwright#40117).
+    "playwright==1.61.0",
 ]
 
 [build-system]

@@ -127,20 +127,22 @@ select {
 .timeline, .agents { list-style: none; margin: 0; padding: 0; }
 
 .row { display: grid; grid-template-columns: 76px 1fr; gap: 2px 12px; padding: 8px 10px;
-  border-left: 3px solid #55524B; margin-bottom: 4px; background: #14161A; }
+  border-bottom: 1px solid #55524B; }
 
 .row.clickable { cursor: pointer; }
 
-.row.selected { border-left-color: #E0552B; }
+.row.selected { background: #14161A; }
+
+.row.selected .what { font-weight: 700; }
 
 .row .time { color: #B4B0A6; font-family: ui-monospace, monospace; font-size: 13px; }
 
-.row .what { font-weight: 600; }
+.row .what { font-weight: 500; }
 
 .row .result { grid-column: 2; color: #B4B0A6; font-size: 14px; overflow-wrap: anywhere; }
 
 .agent { display: grid; grid-template-columns: 110px 1fr; gap: 2px 12px; padding: 8px 10px;
-  margin-bottom: 4px; background: #14161A; border-left: 3px solid #55524B; }
+  border-bottom: 1px solid #55524B; }
 
 .agent .name { font-weight: 600; }
 
