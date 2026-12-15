@@ -310,7 +310,8 @@ def test_S5_the_routes_are_exactly_the_registered_ones():
     app = _app()
     found = {(r.path, method) for r in app.routes for method in getattr(r, "methods", set())
              if method not in ("HEAD", "OPTIONS")}
-    assert found == ROUTES, (sorted(found - ROUTES), sorted(ROUTES - found))
+    registered = ROUTES | _import("tests.test_d69_ui2").ROUTES_UI2     # plan item 227
+    assert found == registered, (sorted(found - registered), sorted(registered - found))
 
 
 def test_S5_no_request_model_has_a_free_text_field():
