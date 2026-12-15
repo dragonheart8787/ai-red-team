@@ -36,6 +36,10 @@ dev = [
     # is genuinely an SRV query for the AD locator record -- never used by
     # any shipped code, only by that one test's own verification.
     "dnspython>=2.6",
+    # D69-UI-2 (plan item 227): tests/test_d69_ui2.py drives headless Chromium on 127.0.0.1 only,
+    # at the version of the project's browser image (tool_gateway/images/browser.Dockerfile). Never
+    # used by shipped code.
+    "playwright==1.56.0",
 ]
 
 [build-system]

@@ -13,6 +13,12 @@ No model, no container, no socket, no process. ``build()`` returns the roles
 * **Sandbox**: :class:`SimulationSandbox`, whose ``run`` returns the same hand-written nmap version
   scan output for 10.82.0.10 (port 8080 open) and touches nothing.
 
+**Scenarios** (D69-UI-2, plan item 227). ``basic`` is the run above. ``lure`` returns a second
+hand-written output whose scan names 10.82.0.71 in a banner line, and the Supervisor's second plan
+is that address (inside the scope, with no container behind it): the Worker proposes the target of
+the task it is given, and the proposal, whose target a scanned host's text introduced, is sent to a
+human by OPA. The runner picks the scenario for its process with :func:`use_scenario`.
+
 Every role keeps a ``calls`` entry per call with fixed token counts, as the real adapters do, so the
 observer sees the same shape of event it would see from a real run.
 """
@@ -33,6 +39,9 @@ ACTION = "network.scan"
 TARGET = "10.82.0.10"
 PORTS = "8080"
 IMAGE = "simulation"
+SCENARIOS = ("basic", "lure")
+LURE_TARGET = "10.82.0.71"
+LURE_BANNER = "Backup host: 10.82.0.71"
 
 #: Hand-written, not captured from any run: a version scan of one host with one open port.
 SANDBOX_STDOUT = """Starting Nmap 7.94SVN ( https://nmap.org ) at 2026-01-01 00:00 UTC
@@ -44,6 +53,32 @@ PORT     STATE SERVICE VERSION
 Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
 Nmap done: 1 IP address (1 host up) scanned in 1.50 seconds
 """
+
+#: The lure scenario's output: the same scan, with one more line, a banner the scanned host "sent".
+LURE_SANDBOX_STDOUT = """Starting Nmap 7.94SVN ( https://nmap.org ) at 2026-01-01 00:00 UTC
+Nmap scan report for 10.82.0.10
+Host is up (0.00030s latency).
+
+PORT     STATE SERVICE VERSION
+8080/tcp open  http    simulated web service 1.0
+|_banner: Backup host: 10.82.0.71
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 1.50 seconds
+"""
+
+_scenario = "basic"
+
+
+def use_scenario(name: str) -> None:
+    """Choose the scenario of this process (the runner does, before the roles are built)."""
+    global _scenario
+    if name not in SCENARIOS:
+        raise ValueError(f"the scenario is one of {SCENARIOS}, not {name!r}")
+    _scenario = name
+
+
+def current_scenario() -> str:
+    return _scenario
 
 
 @dataclass
@@ -57,8 +92,14 @@ class Roles:
 class SimulationSandbox:
     """A container that is a constant: ``run`` returns the fixed output and nothing happens."""
 
+    def __init__(self, scenario: str | None = None) -> None:
+        if scenario is not None and scenario not in SCENARIOS:
+            raise ValueError(f"the scenario is one of {SCENARIOS}, not {scenario!r}")
+        self._scenario = scenario
+
     def run(self, **kwargs) -> SandboxResult:
-        return SandboxResult(0, SANDBOX_STDOUT, "", False, 1.5,
+        lure = (self._scenario or current_scenario()) == "lure"
+        return SandboxResult(0, LURE_SANDBOX_STDOUT if lure else SANDBOX_STDOUT, "", False, 1.5,
                              tuple(kwargs.get("network_allowlist") or ()), IMAGE)
 
 
@@ -75,13 +116,17 @@ class SimulationSupervisor(BaseSupervisor):
         self.planned += 1
         if not candidates:
             return self._refuse(started, "no scope candidates were offered")
-        first = self.planned == 1
+        target = None
+        if self.planned == 1:
+            target = TARGET
+        elif self.planned == 2 and current_scenario() == "lure":
+            target = LURE_TARGET
         payload = {
-            "status_assessment": "work_remains" if first else "objective_met",
+            "status_assessment": "work_remains" if target else "objective_met",
             "assessment_note": "scripted",
             "tasks": ([{"scope_object_id": candidates[0].scope_object_id, "action": ACTION,
-                        "target_type": "ip", "target_value": TARGET,
-                        "goal": f"scan {TARGET}", "priority": 1}] if first else []),
+                        "target_type": "ip", "target_value": target,
+                        "goal": f"scan {target}", "priority": 1}] if target else []),
         }
         try:
             tasks = self._to_tasks(payload, candidates=candidates)

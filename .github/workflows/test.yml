@@ -326,6 +326,13 @@ jobs:
       - name: Install Python dependencies
         run: make setup PYTHON=python
 
+      - name: Install Chromium for the operator console's browser cell
+        # D69-UI-2 (plan item 227). tests/test_d69_ui2.py's browser cell drives headless Chromium
+        # against the operator console on 127.0.0.1; without a browser it fails rather than skips,
+        # as every container cell above does. The browser is installed with its own system
+        # libraries by the Playwright version pinned in pyproject.toml.
+        run: .venv/bin/playwright install --with-deps chromium
+
       - name: Install OPA
         run: |
           curl -fsSL -o /usr/local/bin/opa \

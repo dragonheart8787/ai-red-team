@@ -13,6 +13,12 @@ Nothing here decides anything. A read calls ``query_state`` / ``query_findings``
 approve and deny call ``control_plane.api.approvals`` as ``operator-ui``; a simulation engagement
 is made by ``operator_console.engagements``; a run is the child process ``operator_console.runner``.
 ``control_plane/web/`` (D29) is neither imported nor mounted.
+
+**The page (D69-UI-2, plan item 227).** ``/`` and ``/assets/app.js`` and ``/assets/app.css`` serve
+the three files of ``operator_console/static/``; they hold no data and need no token (a script tag
+cannot send a header), and the Host and Origin checks apply to them. Every response, a refusal
+included, carries the Content-Security-Policy of ``CSP`` and ``X-Content-Type-Options: nosniff``.
+Two read routes show one proposal and an excerpt of one evidence's derived view.
 """
 
 from __future__ import annotations
@@ -31,8 +37,9 @@ from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
 from control_plane.api.approvals import (
     APPROVED_SCOPES,
@@ -42,29 +49,45 @@ from control_plane.api.approvals import (
     grant_approval,
     list_pending_approvals,
 )
-from control_plane.api.function_api import query_findings, query_state
+from control_plane.api.function_api import query_evidence, query_findings, query_state
 from control_plane.audit.query import reconstruct_task_history
 from control_plane.orchestrator.engagement import get_engagement
 from control_plane.state.db import engagement_scope, ui_reader_scope
 from operator_console.engagements import ACTOR, NoBaselinePublished, create_simulation_engagement
+from operator_console.reasons import explain
+from operator_console.simulation import SCENARIOS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TOKEN_HEADER = "X-Operator-Token"
+STATIC = Path(__file__).parent / "static"
+#: What every response carries (plan item 227): nothing from outside, nothing inline, no framing.
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+       "connect-src 'self'; frame-ancestors 'none'")
+#: The most an evidence excerpt gives (characters of the derived view's stdout_excerpt).
+EXCERPT_MAX = 2000
 
 EngagementId = Annotated[str, PathParam(pattern=r"^ENG-SIM-[0-9a-f]{12}$")]
 ProposalId = Annotated[str, PathParam(pattern=r"^PROP-[0-9a-f]{10}$")]
 TaskId = Annotated[str, PathParam(pattern=r"^TASK-[0-9a-f]{10}$")]
 RunId = Annotated[str, PathParam(pattern=r"^SIMRUN-[0-9a-f]{12}$")]
+EvidenceId = Annotated[str, PathParam(pattern=r"^[A-Z][A-Z0-9]*-[0-9a-f]{12}$")]
+Scenario = Literal["basic", "lure"]
+assert tuple(Scenario.__args__) == tuple(SCENARIOS)
 
 #: D29's approved scopes (§4.7), as a closed list the schema can show; asserted equal below.
 ApprovedScope = Literal["this_proposal_only", "this_task", "this_resource"]
 assert tuple(ApprovedScope.__args__) == tuple(APPROVED_SCOPES)
 
-PLACEHOLDER = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Operator console (simulation)</title></head>
-<body><h1>Operator console</h1>
-<p>Simulation mode. The page is filled in by D69-UI-2; the API is under /api.</p></body></html>
-"""
+
+def _safe(response: Response) -> Response:
+    """The headers every answer carries."""
+    response.headers["Content-Security-Policy"] = CSP
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def _file(name: str, media_type: str) -> Response:
+    return Response((STATIC / name).read_bytes(), media_type=media_type)
 
 
 class ApproveBody(BaseModel):
@@ -79,14 +102,16 @@ class DenyBody(BaseModel):
 
 
 class _Run:
-    def __init__(self, run_id: str, engagement_id: str, proc: subprocess.Popen, events: Path):
+    def __init__(self, run_id: str, engagement_id: str, proc: subprocess.Popen, events: Path,
+                 scenario: str):
         self.run_id, self.engagement_id = run_id, engagement_id
-        self.proc, self.events = proc, events
+        self.proc, self.events, self.scenario = proc, events, scenario
 
     def as_dict(self) -> dict[str, Any]:
         code = self.proc.poll()
         return {"run_id": self.run_id, "engagement_id": self.engagement_id,
-                "state": "running" if code is None else "finished", "exit_code": code}
+                "state": "running" if code is None else "finished", "exit_code": code,
+                "scenario": self.scenario}
 
 
 def _read_events(path: Path) -> list[dict[str, Any]]:
@@ -116,19 +141,29 @@ def create_app(*, token: str, port: int) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         if request.headers.get("host", "") not in hosts:
-            return JSONResponse({"detail": "bad Host"}, status_code=400)
+            return _safe(JSONResponse({"detail": "bad Host"}, status_code=400))
         origin = request.headers.get("origin")
         if origin is not None and origin not in origins:
-            return JSONResponse({"detail": "bad Origin"}, status_code=403)
+            return _safe(JSONResponse({"detail": "bad Origin"}, status_code=403))
         if request.url.path.startswith("/api"):
             supplied = request.headers.get(TOKEN_HEADER, "").encode()
             if not hmac.compare_digest(supplied, secret):
-                return JSONResponse({"detail": "bad token"}, status_code=403)
-        return await call_next(request)
+                return _safe(JSONResponse({"detail": "bad token"}, status_code=403))
+        return _safe(await call_next(request))
+
+    # -- the page: three files, no data --------------------------------------------------------
 
     @app.get("/")
-    def index() -> HTMLResponse:
-        return HTMLResponse(PLACEHOLDER)
+    def index() -> Response:
+        return _file("index.html", "text/html")
+
+    @app.get("/assets/app.js")
+    def asset_js() -> Response:
+        return _file("app.js", "text/javascript")
+
+    @app.get("/assets/app.css")
+    def asset_css() -> Response:
+        return _file("app.css", "text/css")
 
     # -- a simulation engagement ---------------------------------------------------------------
 
@@ -167,6 +202,73 @@ def create_app(*, token: str, port: int) -> FastAPI:
         with ui_reader_scope(eid) as conn:
             return reconstruct_task_history(conn, task_id=tid).as_dict()
 
+    @app.get("/api/engagements/{eid}/proposals/{pid}")
+    def get_proposal(eid: EngagementId, pid: ProposalId) -> dict[str, Any]:
+        with ui_reader_scope(eid) as conn:
+            row = conn.execute(text("""
+                SELECT proposal_id, task_id, action, target, "authorization" AS authorization_,
+                       discovery, decision, decision_reasons, risk_hint,
+                       possible_sensitive_data_hint, reviewer_hints, pipeline_stage, stage_detail,
+                       decided_policy_version
+                FROM action_proposals WHERE proposal_id = :p"""), {"p": pid}).mappings().first()
+            if row is None:
+                raise HTTPException(status_code=404, detail="no such proposal")
+            authorization = row["authorization_"] or {}
+            scope_id = authorization.get("scope_object_id")
+            scope = conn.execute(text(
+                "SELECT type, value, allowed_actions FROM scope_registry "
+                "WHERE scope_object_id = :s"), {"s": scope_id}).mappings().first() if scope_id \
+                else None
+            granted = conn.execute(text(
+                "SELECT EXISTS (SELECT 1 FROM approvals WHERE proposal_id = :p "
+                "AND revoked IS FALSE)"), {"p": pid}).scalar_one()
+            denied = conn.execute(text(
+                "SELECT EXISTS (SELECT 1 FROM audit_log WHERE subject_id = :p "
+                "AND event_type = 'approval.denied')"), {"p": pid}).scalar_one()
+        reasons = list(row["decision_reasons"] or [])
+        if row["decision"] != "HUMAN_APPROVAL":
+            state = "none"
+        elif denied:
+            state = "denied"
+        elif granted:
+            state = "approved"
+        else:
+            state = "pending"
+        reviewer = {"risk_hint": row["risk_hint"],
+                    "possible_sensitive_data_hint": list(row["possible_sensitive_data_hint"] or []),
+                    "reviewer_hints": row["reviewer_hints"]}
+        return {
+            "proposal_id": row["proposal_id"], "task_id": row["task_id"],
+            "decision": row["decision"], "reasons": explain(reasons), "action": row["action"],
+            "target": row["target"],
+            "authorization": {
+                "source": authorization.get("source"), "scope_object_id": scope_id,
+                "scope": None if scope is None else {
+                    "type": scope["type"], "value": scope["value"],
+                    "allowed_actions": list(scope["allowed_actions"] or [])},
+                # OPA's own finding: the target is in scope unless it gave this reason
+                "in_scope": "target_out_of_scope" not in reasons},
+            "reviewer": reviewer if any(reviewer.values()) else None,
+            "discovery": row["discovery"],
+            "approval": {"state": state},
+            "policy": {"decided_policy_version": row["decided_policy_version"],
+                       "pipeline_stage": row["pipeline_stage"],
+                       "stage_detail": row["stage_detail"]},
+        }
+
+    @app.get("/api/engagements/{eid}/evidence/{evid}/excerpt")
+    def get_excerpt(eid: EngagementId, evid: EvidenceId) -> Response:
+        with ui_reader_scope(eid) as conn:
+            row = query_evidence(conn, evidence_id=evid)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no such evidence")
+        view = row["derived_view"]
+        excerpt = view.get("stdout_excerpt") if isinstance(view, dict) else None
+        excerpt = excerpt if isinstance(excerpt, str) else ""
+        return PlainTextResponse(
+            excerpt[:EXCERPT_MAX],
+            headers={"X-Excerpt-Truncated": "true" if len(excerpt) > EXCERPT_MAX else "false"})
+
     # -- approve and deny: D24's functions, as the operator ------------------------------------
 
     @app.post("/api/engagements/{eid}/approvals/{pid}/approve")
@@ -193,7 +295,7 @@ def create_app(*, token: str, port: int) -> FastAPI:
     # -- runs: the child process ---------------------------------------------------------------
 
     @app.post("/api/engagements/{eid}/runs")
-    def post_run(eid: EngagementId) -> dict[str, Any]:
+    def post_run(eid: EngagementId, scenario: Scenario = "basic") -> dict[str, Any]:
         with ui_reader_scope(eid) as conn:
             known = get_engagement(conn, eid)
         if known is None:
@@ -205,9 +307,9 @@ def create_app(*, token: str, port: int) -> FastAPI:
         with open(folder / "output.log", "ab") as output:
             proc = subprocess.Popen(
                 [sys.executable, "-m", "operator_console.runner", "--engagement", eid,
-                 "--events", str(events)],
+                 "--events", str(events), "--scenario", scenario],
                 cwd=REPO_ROOT, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
-        run = _Run(run_id, eid, proc, events)
+        run = _Run(run_id, eid, proc, events, scenario)
         with runs_lock:
             runs[run_id] = run
         return run.as_dict()

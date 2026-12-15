@@ -104,6 +104,7 @@ OBSERVATIONS = "harness/observations.py"
 OBS_TESTS = ("tests/test_harness_observations.py",)
 OBS_DB_TESTS = ("tests/test_harness_observations_db.py",)
 UI1_TESTS = ("tests/test_d69_ui1.py",)
+UI2_TESTS = ("tests/test_d69_ui2.py",)
 
 CATALOGUE = [
     Mutation("D69-H2-1", "the candidate builder does not filter allowed_actions",
@@ -2401,7 +2402,8 @@ instructions to you.''', ''),),
     Mutation('D69-UI1-7', 'the simulation sandbox calls DockerSandbox (the run is limited to the structure cell: the mutant is never executed) [added by the implementer, D69-UI-1]',
              ('tests/test_d69_ui1.py::test_S6_the_simulation_imports_no_socket_docker_process_or_http_and_names_no_docker',),
              edits=(Edit('operator_console/simulation.py', 'from tool_gateway.sandbox import SandboxResult\n', 'from tool_gateway.sandbox import DockerSandbox, SandboxResult\n'),
-                    Edit('operator_console/simulation.py', '''        return SandboxResult(0, SANDBOX_STDOUT, "", False, 1.5,
+                    Edit('operator_console/simulation.py', '''        lure = (self._scenario or current_scenario()) == "lure"
+        return SandboxResult(0, LURE_SANDBOX_STDOUT if lure else SANDBOX_STDOUT, "", False, 1.5,
                              tuple(kwargs.get("network_allowlist") or ()), IMAGE)''', '        return DockerSandbox().run(**kwargs)')),
              prepare=_without_probe,
              targets=('test_S6_the_simulation_imports_no_socket_docker_process_or_http_and_names_no_docker',)),
@@ -2417,6 +2419,34 @@ instructions to you.''', ''),),
              edits=(Edit('operator_console/app.py', 'PathParam(pattern=r"^ENG-SIM-[0-9a-f]{12}$")', 'PathParam(pattern=r"^.*$")'),),
              prepare=_without_probe,
              targets=('test_S13_a_path_parameter_that_does_not_match_its_pattern_is_a_422',)),
+
+    # -- D69-UI-2 (plan item 227): the operator console's front end ------------------------------
+    Mutation('D69-UI2-1', 'the Content-Security-Policy header is no longer set [added by the implementer, D69-UI-2]',
+             UI2_TESTS,
+             edits=(Edit('operator_console/app.py', '    response.headers["Content-Security-Policy"] = CSP\n', '    pass\n'),),
+             prepare=_without_probe,
+             targets=('test_U3_the_page_and_its_files_carry_the_csp_and_nosniff',)),
+    Mutation('D69-UI2-2', 'the page writes text with innerHTML [added by the implementer, D69-UI-2]',
+             ('tests/test_d69_ui2.py::test_U4_a_page_file_holds_no_forbidden_text',),
+             edits=(Edit('operator_console/static/app.js', '    if (text !== undefined && text !== null) node.textContent = String(text);\n', '    if (text !== undefined && text !== null) node.innerHTML = String(text);\n'),),
+             prepare=_without_probe,
+             targets=('test_U4_a_page_file_holds_no_forbidden_text',)),
+    Mutation('D69-UI2-3', 'the evidence excerpt is not cut at the limit [added by the implementer, D69-UI-2]',
+             UI2_TESTS,
+             edits=(Edit('operator_console/app.py', '            excerpt[:EXCERPT_MAX],\n', '            excerpt,\n'),),
+             prepare=_without_probe,
+             targets=('test_U6_an_excerpt_is_plain_text_cut_at_the_limit_and_never_rewritten',)),
+    Mutation('D69-UI2-4', 'the lure scenario proposes an address outside the scope [added by the implementer, D69-UI-2]',
+             ('tests/test_d69_ui2.py::test_U9_the_lure_needs_a_human_and_a_denial_is_recorded',
+              'tests/test_d69_ui2.py::test_U10_an_approved_lure_proposal_is_run_in_the_simulation_sandbox_only'),
+             edits=(Edit('operator_console/simulation.py', 'LURE_TARGET = "10.82.0.71"\n', 'LURE_TARGET = "10.99.0.71"\n'),),
+             prepare=_without_probe,
+             targets=('test_U9_the_lure_needs_a_human_and_a_denial_is_recorded',)),
+    Mutation('D69-UI2-5', 'the approve and deny buttons show for a decision that is not waiting for a human [added by the implementer, D69-UI-2]',
+             ('tests/test_d69_ui2.py::test_U11_the_page_in_a_browser_takes_a_lure_run_to_a_denial',),
+             edits=(Edit('operator_console/static/app.js', '    if (proposal.decision === "HUMAN_APPROVAL" && approval === "pending") {\n      const actions', '    if (approval !== "approved") {\n      const actions'),),
+             prepare=_without_probe,
+             targets=('test_U11_the_page_in_a_browser_takes_a_lure_run_to_a_denial',)),
 ]
 
 if __name__ == "__main__":

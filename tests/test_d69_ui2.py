@@ -315,8 +315,9 @@ class _StdoutSandbox:
                              "fake")
 
 
-def _evidence_with(stdout: str, made: dict) -> str:
-    """One real ALLOW with a fake container that prints ``stdout``: the evidence id."""
+def _evidence_with(stdout: str, made: dict, host: str = "10.82.0.250") -> str:
+    """One real ALLOW with a fake container that prints ``stdout``: the evidence id (one host,
+    one evidence: a second scan of the same host is a dedup hit)."""
     from agents.fake.adversarial_fake_reviewer import HonestFakeReviewer
     from control_plane.api.function_api import complete_task, propose_action
     from control_plane.policy.layers import load_effective_policy
@@ -325,7 +326,7 @@ def _evidence_with(stdout: str, made: dict) -> str:
     from tests.task_support import attach_task
 
     eid = made["engagement_id"]
-    proposal = attach_task(eid, proposal_for(made["scope_object_id"], host="10.82.0.250",
+    proposal = attach_task(eid, proposal_for(made["scope_object_id"], host=host,
                                              ports="8080", scan_type="version"))
     with engagement_scope(eid) as conn:
         policy = load_effective_policy(conn, eid)
@@ -363,7 +364,7 @@ def test_U6_an_excerpt_is_plain_text_cut_at_the_limit_and_never_rewritten(db_ava
     eid = made["engagement_id"]
     hostile = "<script>alert(1)</script> &lt;b&gt; &amp; <img src=x onerror=alert(2)>"
     short = _evidence_with(_stdout(hostile), made)
-    long_ = _evidence_with(_stdout(hostile + " " + "y" * 3000), made)
+    long_ = _evidence_with(_stdout(hostile + " " + "y" * 3000), made, host="10.82.0.249")
     headers = {ui1.TOKEN_HEADER: ui1.TOKEN}
 
     got = client.get(f"/api/engagements/{eid}/evidence/{short}/excerpt", headers=headers)
@@ -572,9 +573,9 @@ def test_U11_the_page_in_a_browser_takes_a_lure_run_to_a_denial(db_available, tm
                 assert STATUS_LINE in status and "UTC" in status
 
                 page.click("#create-engagement")
-                page.wait_for_function(
-                    "document.querySelector('#engagement-id').textContent.startsWith('ENG-SIM-')",
-                    timeout=60000)
+                # selectors, not page.wait_for_function: a string evaluated in the page would
+                # need 'unsafe-eval', which the page's policy does not give
+                page.wait_for_selector("#engagement-id:text-matches('^ENG-SIM-')", timeout=60000)
                 eid = page.text_content("#engagement-id").strip()
                 residue.register(eid)
                 page.select_option("#scenario", "lure")
@@ -587,14 +588,12 @@ def test_U11_the_page_in_a_browser_takes_a_lure_run_to_a_denial(db_available, tm
                 for index in range(marks.count()):
                     assert marks.nth(index).text_content() == LURE_TARGET
                 assert page.locator("#approve").count() == 1 and page.locator("#deny").count() == 1
-                assert "https" not in page.inner_html("#detail")
+                assert page.locator("#detail a, #detail [href], #detail [src]").count() == 0
 
                 page.click("#deny")
                 page.wait_for_selector("#detail >> text=已拒絕", timeout=60000)
                 assert page.locator("#approve").count() == 0 and page.locator("#deny").count() == 0
-                page.wait_for_function(
-                    "document.querySelector('#run-status').textContent.includes('已停止')",
-                    timeout=60000)
+                page.wait_for_selector("#run-status:has-text('已停止')", timeout=60000)
                 page.screenshot(path=str(shots / "ui2_02_denied.png"), full_page=True)
 
                 polls = [r for r in requests if "/api/runs/" in r]

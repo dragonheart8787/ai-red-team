@@ -39,8 +39,9 @@ if str(REPO_ROOT) not in sys.path:
 
 from control_plane.config import load_dotenv  # noqa: E402
 from control_plane.state.db import get_engine  # noqa: E402
+from operator_console import simulation  # noqa: E402
 from operator_console.engagements import ACTOR, ENGAGEMENT_ID  # noqa: E402
-from operator_console.simulation import FACTORY  # noqa: E402
+from operator_console.simulation import FACTORY, SCENARIOS  # noqa: E402
 from scripts import manage_harness_enrolment, run_harness  # noqa: E402
 
 #: What a run is bounded by. Not arguments: the interface cannot change them. ``max_model_calls``
@@ -124,6 +125,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m operator_console.runner")
     parser.add_argument("--engagement", required=True)
     parser.add_argument("--events", required=True)
+    parser.add_argument("--scenario", choices=SCENARIOS, default="basic")
     return parser
 
 
@@ -135,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     log = EventLog(Path(args.events))
     signal.signal(signal.SIGTERM, _terminate)
+    simulation.use_scenario(args.scenario)
     code = EXIT_UNEXPECTED
     enrolled = False
     try:

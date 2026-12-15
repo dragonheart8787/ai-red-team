@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>操作主控台 (模擬模式)</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <h1 class="brand">操作主控台</h1>
+  <div class="controls">
+    <button id="create-engagement" type="button" class="button secondary">
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg>
+      <span>建立模擬 engagement</span>
+    </button>
+    <span id="engagement-id" class="mono" aria-live="polite"></span>
+    <label class="field">
+      <span>情境</span>
+      <select id="scenario">
+        <option value="basic">basic</option>
+        <option value="lure">lure</option>
+      </select>
+    </label>
+    <button id="start-run" type="button" class="button primary" disabled>
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3l8 5-8 5z"/></svg>
+      <span>啟動執行</span>
+    </button>
+  </div>
+  <p id="error-line" class="error-line" role="status"></p>
+</header>
+
+<main class="columns">
+  <section class="pane dark" aria-label="執行">
+    <div class="run-head">
+      <h2 id="run-title" class="run-title">尚未啟動</h2>
+      <p id="round-text" class="mono">Round 0 of 8</p>
+      <div id="rounds" class="cells" aria-hidden="true">
+        <span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span>
+        <span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span>
+      </div>
+    </div>
+    <div class="run-state">
+      <p id="run-status" class="status" aria-live="polite">尚未啟動</p>
+      <button id="stop-run" type="button" class="button secondary" disabled>
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="8" height="8"/></svg>
+        <span>停止執行</span>
+      </button>
+    </div>
+    <h3 class="section-title">活動時間軸</h3>
+    <ol id="timeline" class="timeline"></ol>
+    <h3 class="section-title">Agents</h3>
+    <ul id="agents" class="agents"></ul>
+  </section>
+
+  <section id="detail" class="pane light" aria-label="提議詳細內容" aria-live="polite">
+    <p class="empty">選取左側時間軸中的提議，這裡會顯示它的詳細內容。</p>
+  </section>
+</main>
+
+<footer id="statusbar" class="statusbar">
+  <span>模擬模式：未呼叫模型、未發出網路流量</span>
+  <span id="utc-clock" class="mono"></span>
+</footer>
+
+<template id="tpl-actions">
+  <div class="actions">
+    <button id="approve" type="button" class="button primary">
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
+      <span>批准</span>
+    </button>
+    <button id="deny" type="button" class="button danger">
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      <span>拒絕</span>
+    </button>
+  </div>
+</template>
+
+<script src="/assets/app.js"></script>
+</body>
+</html>
