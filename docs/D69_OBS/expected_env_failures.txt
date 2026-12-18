@@ -1,0 +1,52 @@
+# D69-OBS (plan item 233): the cells this cloud container may fail, one pytest node id per line.
+# The baseline of this container at c66edb1 (11 groups, collect-only 9302): 9266 passed, 9 failed,
+# 27 errors, sum 9302. This list is the upper bound of what MAY fail here, not what must fail; CI is
+# authoritative. Rule: the failures and errors of OBS's local full run are a subset of this list;
+# a failure outside it stops the work and is reported with its original output; a listed cell that
+# passes is reported as passing. Lines starting with '#' are comments; the groups say the cause.
+
+# A. no IPv6 in the container: OSError: [Errno 97] Address family not supported by protocol (6 FAILED)
+tests/test_d69_ui1.py::test_S1_an_accepted_host_prints_the_line_and_listens[::1]
+tests/test_d69_ui1.py::test_S1_a_refused_host_ends_non_zero_without_a_token_and_without_listening['0.0.0.0']
+tests/test_d69_ui1.py::test_S1_a_refused_host_ends_non_zero_without_a_token_and_without_listening['192.168.1.20']
+tests/test_d69_ui1.py::test_S1_a_refused_host_ends_non_zero_without_a_token_and_without_listening['']
+tests/test_d69_ui1.py::test_S1_a_refused_host_ends_non_zero_without_a_token_and_without_listening['::']
+tests/test_d69_ui1.py::test_S1_a_refused_host_ends_non_zero_without_a_token_and_without_listening['localhost']
+
+# B. no Chromium 1228: BrowserType.launch: Executable doesn't exist at /opt/pw-browsers/chromium_headless_shell-1228/... (cdn.playwright.dev refused by the proxy, 403) (1 FAILED)
+tests/test_d69_ui2.py::test_U11_the_page_in_a_browser_takes_a_lure_run_to_a_denial
+
+# C. no cyberorch/browser:local image: Docker Hub 429 Too Many Requests at build; 404 "No such image: cyberorch/browser:local" (6 ERROR)
+tests/scenarios/test_scenario_web_render.py::test_web_render_reads_js_generated_content_end_to_end
+tests/scenarios/test_scenario_web_render.py::test_the_subresource_ceiling_aborts_a_real_fanout
+tests/test_browser_escape.py::test_the_browser_container_carries_no_private_key
+tests/test_browser_escape.py::test_the_leaf_key_path_does_not_exist_in_the_browser_container
+tests/test_browser_escape.py::test_the_runner_refuses_a_file_url_and_returns_no_file_content
+tests/test_browser_escape.py::test_a_raw_browser_would_read_a_local_file_so_the_refusal_is_the_boundary
+
+# D. no cyberorch/bloodhound:local image: pip in the build fails CERTIFICATE_VERIFY_FAILED (self-signed certificate in certificate chain, the session proxy); skip-to-error "build cyberorch/bloodhound:local" (18 ERROR)
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[plain]
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[spaces]
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[shell-metacharacters]
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[leading-dash]
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[looks-like-a-flag]
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[unicode]
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[trailing-spaces]
+tests/test_ad_collector_credential_delivery.py::test_the_password_reaches_the_tool_byte_for_byte[embedded-newline]
+tests/test_ad_collector_credential_delivery.py::test_a_hashes_secret_reaches_the_tool_in_the_attached_form
+tests/test_ad_collector_credential_delivery.py::test_a_username_that_looks_like_a_flag_reaches_the_tool_as_a_value
+tests/test_ad_collector_credential_delivery.py::test_the_dns_server_flag_survives_next_to_the_attached_arguments
+tests/test_ad_collector_credential_delivery.py::test_the_real_tool_accepts_the_attached_form[dash-password]
+tests/test_ad_collector_credential_delivery.py::test_the_real_tool_accepts_the_attached_form[flag-name-password]
+tests/test_ad_collector_credential_delivery.py::test_the_real_tool_accepts_the_attached_form[dash-username]
+tests/test_ad_collector_credential_delivery.py::test_the_real_tool_accepts_the_attached_form[hashes]
+tests/test_ad_collector_credential_delivery.py::test_the_pre_d50_separate_token_form_is_rejected_by_the_real_tool
+tests/test_dns_server_kernel_evidence.py::test_dns_server_sends_a_real_srv_query_to_only_the_authorized_address
+tests/test_dns_server_kernel_evidence.py::test_no_dns_server_constraint_means_no_query_reaches_that_address
+
+# E. no cyberorch/semgrep:local image: pip in the build fails CERTIFICATE_VERIFY_FAILED (the session proxy); "No such image: cyberorch/semgrep:local", ('closed', '...image_missing') (3 ERROR, 2 FAILED)
+tests/test_code_scan_e2e.py::test_code_scan_runs_end_to_end_through_propose_action
+tests/test_code_scan_e2e.py::test_code_scan_without_a_credential_still_reaches_dispatch_code_scan
+tests/test_deadline_sandbox.py::test_an_image_that_sets_an_entrypoint_runs_unchanged_under_the_helper
+tests/test_dispatch_code_scan.py::test_normal_path_produces_real_findings_with_no_unredacted_secret
+tests/test_scheduler_actions.py::test_a_tick_dispatches_each_supported_action_to_its_own_tool[code.scan-semgrep]
