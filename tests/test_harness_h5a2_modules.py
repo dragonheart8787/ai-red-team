@@ -139,7 +139,9 @@ def test_the_interface_has_the_ten_methods_with_the_fixed_names_and_no_others():
 
 def test_the_small_dataclasses_are_frozen_and_have_the_fields_the_loop_reads():
     for cls, fields in (
-        (LiveTask, ("task_id", "status")), (PlannedTask, ("task_id",)),
+        (LiveTask, ("task_id", "status")),
+        # the loop reads only task_id; the other three are for the observer's record (item 233)
+        (PlannedTask, ("task_id", "action", "target", "scope_object_id")),
         (PlanResult, ("created", "failure")), (WorkResult, ("proposal", "refusal", "action")),
     ):
         assert [f.name for f in dataclasses.fields(cls)] == list(fields)

@@ -105,7 +105,13 @@ class _Observation:
     each new entry of a role's ``calls``, ``on_round(number, progress)``, ``on_stop(reason, code)``.
     An exception of the observer's is kept and re-raised, never swallowed: the loop then stops (as
     it does for any exception), and the run ends with exit 3. Since S3 (plan item 143) ``on_stop``
-    also gets the cap reached (``None`` unless the reason is ``cap_reached``) and ``token_use``."""
+    also gets the cap reached (``None`` unless the reason is ``cap_reached``) and ``token_use``.
+    Since D69-OBS (plan item 233), after each port call of the names in ``PORT_EVENTS`` has
+    returned and the observer was caught up: ``on_plan(round, engagement_id, plan_result)``,
+    ``on_work(round, engagement_id, task_id, work_result)``, ``on_proposal(round, engagement_id,
+    task_id, proposal, outcome)``, ``on_task_end(round, engagement_id, task_id, result_summary)``;
+    and ``on_counters(rounds, counters)`` once, before ``on_stop``. They are called directly: an
+    observer without them is an observer that cannot take the event (exit 3)."""
 
     ROLES = ("supervisor", "worker", "reviewer")
 
@@ -113,6 +119,8 @@ class _Observation:
         self.observer, self.roles = observer, roles
         self.refusals = None
         self.failure: Exception | None = None
+        #: The round being run, counted from 1 as the round lines count (set by the bounds).
+        self.round = 0
         self._refusals_seen = 0
         self._calls_seen = dict.fromkeys(self.ROLES, 0)
 
@@ -148,6 +156,7 @@ class _ObservedBounds(Bounds):
     def start_round(self) -> None:
         super().start_round()
         self._round += 1
+        self._observation.round = self._round
 
     def end_round(self, progress: bool) -> None:
         super().end_round(progress)
@@ -173,11 +182,41 @@ class _ObservedPorts:
                 result = attr(*args, **kwargs)
                 if name == "propose" and self._stop_events is not None:
                     _observe_propose(self._stop_events, args, kwargs, result)
-                return result
             finally:
                 if self._observation is not None:
                     self._observation.catch_up()
+            if self._observation is not None and name in PORT_EVENTS:
+                _emit_port_event(self._observation, name, args, kwargs, result)
+            return result
         return call
+
+
+#: D69-OBS (plan item 233): the port calls told to the observer, by the loop's port name, and the
+#: names of the arguments the loop passes them positionally.
+PORT_EVENTS = {
+    "plan": ("on_plan", ("engagement_id", "snapshot")),
+    "work": ("on_work", ("engagement_id", "task_id", "snapshot")),
+    "propose": ("on_proposal", ("engagement_id", "task_id", "proposal", "policy",
+                                "idempotency_key")),
+    "complete": ("on_task_end", ("engagement_id", "task_id", "summary")),
+}
+
+
+def _emit_port_event(observation: _Observation, name: str, args: tuple, kwargs: dict,
+                     result) -> None:
+    method, names = PORT_EVENTS[name]
+    given = {**dict(zip(names, args, strict=False)), **kwargs}
+    round_ = observation.round
+    if name == "plan":
+        observation.emit(method, round_, given["engagement_id"], result)
+    elif name == "work":
+        observation.emit(method, round_, given["engagement_id"], given["task_id"], result)
+    elif name == "propose":
+        observation.emit(method, round_, given["engagement_id"], given["task_id"],
+                         given["proposal"], result)
+    else:
+        observation.emit(method, round_, given["engagement_id"], given["task_id"],
+                         given["summary"])
 
 
 def _observe_propose(stop_events, args, kwargs, outcome) -> None:
@@ -356,6 +395,7 @@ def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
             try:
                 if observation.failure is None:
                     observation.catch_up()
+                    observation.emit("on_counters", result.rounds, dict(result.counters))
                     observation.emit("on_stop", result.reason.value, code, cap, token_use(roles))
             except Exception:  # noqa: BLE001 - kept in observation.failure, ends the run as 3
                 pass

@@ -48,6 +48,7 @@ from control_plane.api.function_api import (
     propose_action,
     query_state,
 )
+from control_plane.canonicalizer.target import CanonicalizationError, normalize_target
 from control_plane.orchestrator.engagement import get_engagement
 from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import engagement_scope
@@ -173,7 +174,7 @@ class LoopAdapter:
         for created in outcome.created:
             self._tasks[created.task_id] = created.task
         return PlanResult(
-            created=tuple(PlannedTask(task_id=c.task_id) for c in outcome.created),
+            created=tuple(_planned(c.task_id, c.task) for c in outcome.created),
             failure=outcome.failure)
 
     # -- 6. claim -----------------------------------------------------------------------------
@@ -236,3 +237,15 @@ class LoopAdapter:
         if not isinstance(snapshot, LoopSnapshot) or snapshot.engagement_id != engagement_id:
             raise TypeError("the snapshot is not this adapter's snapshot of this engagement")
         return snapshot
+
+
+def _planned(task_id: str, task: ProposedTask) -> PlannedTask:
+    """A created task as the loop gets it: its id, and for the run's record (D69-OBS, plan item
+    233) its action, its normalized target (``None`` if the canonicalizer refuses it, which the
+    task source has already ruled out) and its scope object."""
+    try:
+        target = normalize_target(task.target).normalized
+    except (CanonicalizationError, TypeError, AttributeError):
+        target = None
+    return PlannedTask(task_id=task_id, action=task.action, target=target,
+                       scope_object_id=task.scope_object_id)

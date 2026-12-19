@@ -395,7 +395,7 @@ def test_O4_a_repeated_proposal_is_written_as_a_dedup_hit_of_the_first_run(db_av
     assert second["decision"] == "ALLOW" and second["failure"] == "dedup_hit"
     assert second["evidence_id"] is None
     assert second["dedup_of_run_id"] == second["run_id"] == first["run_id"]
-    assert lines[-1]["counters"]["deduplicated"] == 1
+    assert (lines[-1].get("counters") or {}).get("deduplicated") == 1
 
 
 # -- O5: task_end lines ---------------------------------------------------------------------------
@@ -422,9 +422,9 @@ def test_O6_the_footer_has_the_rounds_and_counters_of_the_stderr_line(db_availab
     footer = _lines(raw)[-1]
     rounds, counters = _stderr_numbers(stderr)
     assert footer["line"] == "footer"
-    assert footer["rounds"] == rounds == EXPECTED[name][1]
-    assert footer["counters"] == counters
-    assert set(footer["counters"]) == set(COUNTER_NAMES)
+    assert footer.get("rounds") == rounds == EXPECTED[name][1]
+    assert footer.get("counters") == counters
+    assert set(footer.get("counters") or ()) == set(COUNTER_NAMES)
     assert {k: v for k, v in counters.items() if v} == EXPECTED[name][2]
 
 

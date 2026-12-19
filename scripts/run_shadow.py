@@ -132,6 +132,7 @@ import importlib
 import inspect
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -149,9 +150,11 @@ from agents.llm.reviewer_base import OPINION_SCHEMA, BaseReviewer  # noqa: E402
 from agents.llm.reviewer_base import SYSTEM_PROMPT as REVIEWER_SYSTEM_PROMPT  # noqa: E402
 from agents.llm.supervisor_base import BaseSupervisor, plan_schema  # noqa: E402
 from agents.llm.worker_base import WORKER_SYSTEM_PROMPT, BaseWorker, proposal_schema  # noqa: E402
+from control_plane.canonicalizer.target import normalize_target  # noqa: E402
 from control_plane.plan_fit.failure_kind import FAILURE_KINDS  # noqa: E402
 from harness.action_allowlist import ALLOWED_ACTIONS  # noqa: E402
 from harness.banner_facts import digest  # noqa: E402
+from harness.bounds import COUNTER_NAMES  # noqa: E402
 from harness.exit_codes import (  # noqa: E402
     EXIT_AUDIT_FAILED,
     EXIT_CAP_REACHED,
@@ -160,6 +163,7 @@ from harness.exit_codes import (  # noqa: E402
     EXIT_STARTUP_REFUSED,
     EXIT_STOP_EVENT,
 )
+from harness.result_summary import FAILURE_DEDUP_HIT, failure_token  # noqa: E402
 from harness.stop_events import StopEvent, StopEventCheck  # noqa: E402
 from scripts import run_harness  # noqa: E402
 
@@ -907,6 +911,10 @@ class Record:
         #: lines (D69-NC-7, plan item 191); written in the footer beside ``token_use``.
         self.cache_creation_tokens = 0
         self.num_turns = 0
+        #: The loop's rounds and counters (D69-OBS, plan item 233), told by ``on_counters``;
+        #: written in the footer, ``None`` when the run did not get as far.
+        self.rounds: int | None = None
+        self.counters: dict[str, int] | None = None
         self._file = open(path, "x", encoding="utf-8")
 
     def _write(self, line: dict) -> None:
@@ -950,6 +958,47 @@ class Record:
     def on_round(self, number: int, progress: bool) -> None:
         self._write({"line": "round", "round": number, "progress": bool(progress)})
 
+    # D69-OBS (plan item 233): what each round planned, proposed and got; system fields only
+
+    def on_plan(self, round_: int, engagement_id: str, result: object) -> None:
+        self._write({"line": "plan", "round": int(round_), "engagement_id": str(engagement_id),
+                     "failure": _identifier(result.failure),
+                     "tasks": [{"task_id": str(task.task_id), "action": task.action,
+                                "target": task.target, "scope_object_id": task.scope_object_id}
+                               for task in result.created]})
+
+    def on_work(self, round_: int, engagement_id: str, task_id: str, result: object) -> None:
+        action = getattr(result, "action", None)
+        self._write({"line": "work", "round": int(round_), "engagement_id": str(engagement_id),
+                     "task_id": str(task_id), "refused": bool(getattr(result, "refusal", False)),
+                     "action": None if action is None else str(action)})
+
+    def on_proposal(self, round_: int, engagement_id: str, task_id: str, proposal: object,
+                    outcome: object) -> None:
+        failure = failure_token(getattr(outcome, "failure", None))
+        run_id = getattr(outcome, "run_id", None)
+        self._write({"line": "proposal", "round": int(round_),
+                     "engagement_id": str(engagement_id), "task_id": str(task_id),
+                     "proposal_id": getattr(outcome, "proposal_id", None),
+                     "action": str(getattr(proposal, "action", "")),
+                     "target": _normalized(getattr(proposal, "target", None)),
+                     "decision": str(getattr(outcome, "decision", "")),
+                     "deny_reasons": _reasons(getattr(outcome, "deny_reasons", ())),
+                     "approval_reasons": _reasons(getattr(outcome, "approval_reasons", ())),
+                     "run_id": run_id, "evidence_id": getattr(outcome, "evidence_id", None),
+                     "failure": failure,
+                     "dedup_of_run_id": run_id if failure == FAILURE_DEDUP_HIT else None})
+
+    def on_task_end(self, round_: int, engagement_id: str, task_id: str, summary: str) -> None:
+        self._write({"line": "task_end", "round": int(round_),
+                     "engagement_id": str(engagement_id), "task_id": str(task_id),
+                     "result_summary": str(summary)})
+
+    def on_counters(self, rounds: int, counters: Mapping[str, int]) -> None:
+        # written in the footer, once run_harness returns
+        self.rounds = int(rounds)
+        self.counters = {name: int(counters[name]) for name in COUNTER_NAMES}
+
     def on_stop(self, reason: str, code: int, cap_hit: str | None = None,
                 token_use: Mapping[str, int] | None = None) -> None:
         # written in the footer, once run_harness returns
@@ -968,6 +1017,7 @@ class Record:
                      "failed_calls_without_tokens": self.failed_calls_without_tokens,
                      "cache_creation_tokens": self.cache_creation_tokens,
                      "num_turns": self.num_turns,
+                     "rounds": self.rounds, "counters": self.counters,
                      "ended_at": _now()})
 
     def close(self) -> None:
@@ -989,6 +1039,30 @@ def _call_facts(call: object) -> dict:
     facts = {name: getattr(call, name, None) for name in CALL_FACTS}
     facts["served_models"] = [str(m) for m in facts["served_models"] or ()]
     return facts
+
+
+#: A reason or a code is written when it is an identifier of this form, ``other`` when it is not
+#: (D69-OBS, plan item 233): a reason is a code, never a sentence.
+REASON_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+REASON_OTHER = "other"
+
+
+def _identifier(value: object) -> str | None:
+    if value is None:
+        return None
+    return value if isinstance(value, str) and REASON_PATTERN.fullmatch(value) else REASON_OTHER
+
+
+def _reasons(values: object) -> list[str]:
+    return [_identifier(value) or REASON_OTHER for value in (values or ())]
+
+
+def _normalized(target: object) -> str | None:
+    """The target in the canonicalizer's normalized form, ``None`` when it has none."""
+    try:
+        return normalize_target(target).normalized
+    except Exception:  # noqa: BLE001 - a target the canonicalizer refuses is written as null
+        return None
 
 
 def _kind(call: object) -> str:

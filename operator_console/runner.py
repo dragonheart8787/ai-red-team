@@ -99,6 +99,24 @@ class EventObserver:
     def on_stop(self, reason, code, cap, token_use) -> None:
         self._log.emit("stop", reason=reason, code=code, cap=cap, token_use=token_use)
 
+    # D69-OBS (plan item 233): told to every observer; the console writes no event for them,
+    # because its event types are fixed (UI-1's EVENT_TYPES, plan item 224).
+
+    def on_plan(self, round_, engagement_id, result) -> None:
+        return None
+
+    def on_work(self, round_, engagement_id, task_id, result) -> None:
+        return None
+
+    def on_proposal(self, round_, engagement_id, task_id, proposal, outcome) -> None:
+        return None
+
+    def on_task_end(self, round_, engagement_id, task_id, summary) -> None:
+        return None
+
+    def on_counters(self, rounds, counters) -> None:
+        return None
+
 
 def _harness_argv() -> list[str]:
     argv = ["run", "--role-factory", FACTORY, "--objective", OBJECTIVE]

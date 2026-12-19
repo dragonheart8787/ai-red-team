@@ -48,9 +48,16 @@ class LiveTask:
 
 @dataclass(frozen=True)
 class PlannedTask:
-    """One task the planning call created. The loop reads only its id."""
+    """One task the planning call created. The loop reads only its id.
+
+    D69-OBS (plan item 233): ``action``, ``target`` (the canonicalizer's normalized form) and
+    ``scope_object_id`` are for the observer's record only; the loop does not read them, and any
+    of them may be None (``target`` is None when the canonicalizer refuses the task's target)."""
 
     task_id: str
+    action: str | None = None
+    target: str | None = None
+    scope_object_id: str | None = None
 
 
 @dataclass(frozen=True)
