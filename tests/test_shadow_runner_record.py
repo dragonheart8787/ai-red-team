@@ -38,7 +38,8 @@ CLASSES = {"worker": (compliant.RecordWorker,), "supervisor": (compliant.RecordS
 HEADER_KEYS = {"line", "format", "started_at", "registered_commit", "head", "registered_sha256",
                "code_sha256", "digests", "supervisor_warn_about_duplicates", "role_factory",
                "role_classes", "bounds", "once", "auth_guard", "login",
-               "claude_cli_version", "dry_run"}                          # plan items 148, 150, 164
+               "claude_cli_version", "dry_run",                          # plan items 148, 150, 164
+               "supervisor_task_ledger"}                                 # D69-LEDGER, plan item 239
 
 
 def _registration():
@@ -111,6 +112,7 @@ def test_one_round_is_recorded_line_by_line_without_any_model_text(run):
     assert header["code_sha256"] == checked.code_sha256
     assert header["digests"] == {role: digests[role] for role in run_shadow.ROLES}
     assert header["supervisor_warn_about_duplicates"] is False
+    assert header["supervisor_task_ledger"] is False                  # D69-LEDGER, plan item 239
     assert header["role_factory"] == RECORDING and header["once"] is True
     assert header["bounds"] == {"window_limit": 25, "max_rounds": 1, "max_model_calls": 100,
                                 "no_progress_limit": 5, "live_task_limit": 200,

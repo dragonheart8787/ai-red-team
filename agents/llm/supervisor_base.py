@@ -59,6 +59,8 @@ Trusted (outside the block):
     ``overlaps_with``. The **decision ledger**: the decision rows carry a
     canonicalized target, an action from a fixed set and deny reasons that are
     kernel-generated constants. None of it is free-form text a target chose.
+    A :class:`LedgerTaskRecord`'s row also carries ``outcome``, a word of the
+    harness's closed vocabulary (D69-LEDGER, plan item 239).
     The **scope objects**, for the reason D13 gives: they are the one part of
     the prompt the model must be able to rely on.
 Untrusted (inside the nonce-delimited block):
@@ -91,7 +93,9 @@ to select a scope object from an enum.
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -114,6 +118,13 @@ MAX_TASKS = 8
 #: What the Supervisor may say about where the engagement stands. Advisory,
 #: read by no one in the control plane; see the module docstring.
 STATUS_ASSESSMENTS = ("work_remains", "objective_met", "blocked")
+
+#: D69-LEDGER (plan item 239): what a ledger task's ``outcome`` may look like -- a word of the
+#: harness's closed vocabulary, alone or with one ``:token``. Anything else is shown as
+#: :data:`OUTCOME_OTHER`. The harness checks the closed set itself; this is the prompt's own check,
+#: because nothing under ``agents`` may import the harness.
+OUTCOME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}(:[a-z][a-z0-9_]{0,63})?$")
+OUTCOME_OTHER = "other"
 
 
 @dataclass(frozen=True)
@@ -145,6 +156,28 @@ class TaskRecord:
             "result_summary": self.result_summary,
             "overlaps_with": list(self.overlaps_with),
         }
+
+
+@dataclass(frozen=True)
+class LedgerTaskRecord(TaskRecord):
+    """D69-LEDGER (plan item 239): a task of the ledger the harness reads of system fields only.
+
+    No field of its own: the type is what tells :meth:`BaseSupervisor.build_prompt` that the row is
+    one. Its ``task_ledger`` row has the five fields of a plain row and ``outcome``, its
+    ``result_summary`` when that matches :data:`OUTCOME_PATTERN` and :data:`OUTCOME_OTHER`
+    otherwise; it has no ``task_texts`` entry, so its ``goal`` (which the harness leaves empty) is
+    never shown, and it does not count for the untrusted block.
+    """
+
+
+def _outcome(task: TaskRecord) -> dict[str, str]:
+    """``{"outcome": ...}`` for a ledger task, ``{}`` for any other."""
+    if not isinstance(task, LedgerTaskRecord):
+        return {}
+    value = task.result_summary
+    if isinstance(value, str) and OUTCOME_PATTERN.fullmatch(value):
+        return {"outcome": value}
+    return {"outcome": OUTCOME_OTHER}
 
 
 @dataclass(frozen=True)
@@ -471,6 +504,7 @@ class BaseSupervisor:
             "task_ledger": [
                 {"task_id": t.task_id, "status": t.status, "created_by": t.created_by,
                  "owner_agent_id": t.owner_agent_id, "overlaps_with": list(t.overlaps_with)}
+                | _outcome(t)
                 for t in state.tasks
             ],
             "policy_decisions_so_far": [d.as_dict() for d in state.decisions],
@@ -481,6 +515,11 @@ class BaseSupervisor:
             + json.dumps(header, indent=2, sort_keys=True, default=str)
         )
 
+        # D69-LEDGER (plan item 239): a ledger task is in the header only; it has no task_texts
+        # entry and does not count for the block. A state with none is rendered as before.
+        if any(isinstance(t, LedgerTaskRecord) for t in state.tasks):
+            state = dataclasses.replace(state, tasks=tuple(
+                t for t in state.tasks if not isinstance(t, LedgerTaskRecord)))
         if not state.tasks and not state.findings and not state.evidence:
             return (
                 f"{trusted}\n\nNothing has been collected from any target yet. "

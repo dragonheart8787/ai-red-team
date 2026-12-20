@@ -552,12 +552,18 @@ def test_L7_the_condition_is_introduced_by_untrusted_not_the_source(synth):
 
 # -- L8: every outcome ----------------------------------------------------------------------------
 
-SUMMARIES = (("DENY:target_out_of_scope", "DENY", ("target_out_of_scope",)),
-             ("unknown_outcome", "ALLOW", ()),
-             ("not_executed", "ALLOW", ()),
-             ("HUMAN_APPROVAL:not_approved", "HUMAN_APPROVAL", ("sensitive_data_hint",)),
-             ("not_run", "ALLOW", ()),
-             ("DENY", "DENY", ("action_not_allowed",)))
+# Plan item 240: the first row was ("DENY:target_out_of_scope", ...), a value outside the closed
+# set kept as expected, against the block's rule; it is corrected to a value of the set, and the
+# value outside the set is a row of its own, expected as "other" (the review layer's decision).
+SUMMARIES = (("DENY:capability_refused", "DENY", ("target_out_of_scope",),
+              "DENY:capability_refused"),
+             ("unknown_outcome", "ALLOW", (), "unknown_outcome"),
+             ("not_executed", "ALLOW", (), "not_executed"),
+             ("HUMAN_APPROVAL:not_approved", "HUMAN_APPROVAL", ("sensitive_data_hint",),
+              "HUMAN_APPROVAL:not_approved"),
+             ("not_run", "ALLOW", (), "not_run"),
+             ("DENY", "DENY", ("action_not_allowed",), "DENY"),
+             ("DENY:target_out_of_scope", "DENY", ("target_out_of_scope",), "other"))
 
 
 def test_L8_each_outcome_of_the_closed_set_is_kept_and_the_decisions_are_the_tables(
@@ -566,19 +572,19 @@ def test_L8_each_outcome_of_the_closed_set_is_kept_and_the_decisions_are_the_tab
     from agents.llm.supervisor_base import StateSummary
 
     made = []
-    for summary, decision, reasons in SUMMARIES:
+    for summary, decision, reasons, expected in SUMMARIES:
         task = synth.task(summary=summary)
         synth.proposal(task, decision=decision, reasons=reasons)
-        made.append((task, summary, decision, reasons))
+        made.append((task, expected, decision, reasons))
     ledger = synth.ledger()
     assert [(t.task_id, t.result_summary) for t in ledger.tasks] == [
-        (task, summary) for task, summary, _d, _r in made]
+        (task, expected) for task, expected, _d, _r in made]
     assert _decisions(ledger) == [("network.scan", FIRST, decision, reasons, task)
                                   for task, _s, decision, reasons in made]
     header = _header(_prompt(StateSummary(engagement_id=synth.eid, objective="o",
                                           tasks=ledger.tasks, decisions=ledger.decisions)))
     assert [(r["task_id"], r["outcome"]) for r in header["task_ledger"]] == [
-        (task, summary) for task, summary, _d, _r in made]
+        (task, expected) for task, expected, _d, _r in made]
     assert [(d["task_id"], d["decision"]) for d in header["policy_decisions_so_far"]] == [
         (task, decision) for task, _s, decision, _r in made]
 

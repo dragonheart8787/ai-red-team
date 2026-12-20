@@ -301,7 +301,7 @@ def _roles(spec: str):
 def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
          observer=None, stop_events=None, dry_run_factory: str | None = None,
          smoke_factory: str | None = None, shadow_factory: str | None = None,
-         expected_engagements=None) -> int:
+         expected_engagements=None, supervisor_task_ledger: bool = False) -> int:
     # ``roles`` (plan item 137): the roles the shadow runner has already built from the approved
     # factory and checked, so that the instances checked are the instances that run. None: the
     # factory is called here, as before. The factory string is compared first either way.
@@ -373,7 +373,8 @@ def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
         adapter = LoopAdapter(
             enrolment=frozen, supervisor=roles.supervisor, worker=roles.worker,
             reviewer=roles.reviewer, sandbox=roles.sandbox, objective=args.objective,
-            window_limit=args.window_limit, live_task_limit=args.live_task_limit)
+            window_limit=args.window_limit, live_task_limit=args.live_task_limit,
+            task_ledger=supervisor_task_ledger)                 # D69-LEDGER, plan item 239
         ports = LockGuardedPorts(adapter, lock)
         caps = {"max_tokens": args.max_tokens, "max_minutes": args.max_minutes,
                 "tokens_spent": lambda: tokens_spent(roles)}
@@ -428,7 +429,8 @@ def _residue(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None, *, lock: HarnessLock | None = None,
          register=signal.signal, roles=None, observer=None, stop_events=None,
          dry_run_factory: str | None = None, smoke_factory: str | None = None,
-         shadow_factory: str | None = None, expected_engagements=None) -> int:
+         shadow_factory: str | None = None, expected_engagements=None,
+         supervisor_task_ledger: bool = False) -> int:
     args = build_parser().parse_args(argv)
     load_dotenv()
     if args.command == "residue":
@@ -436,7 +438,8 @@ def main(argv: list[str] | None = None, *, lock: HarnessLock | None = None,
     return _run(args, lock if lock is not None else HarnessLock(), register, roles=roles,
                 observer=observer, stop_events=stop_events, dry_run_factory=dry_run_factory,
                 smoke_factory=smoke_factory, shadow_factory=shadow_factory,
-                expected_engagements=expected_engagements)
+                expected_engagements=expected_engagements,
+                supervisor_task_ledger=supervisor_task_ledger)
 
 
 if __name__ == "__main__":

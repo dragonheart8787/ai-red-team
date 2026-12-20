@@ -220,6 +220,10 @@ REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = None
 # model call, and the two queries and the three roles are given its path.
 REGISTERED_CLI_PATH: str | None = None
 REGISTERED_CLI_SHA256: str | None = None
+# D69-LEDGER (plan item 239): whether the Supervisor sees the engagement's task ledger of system
+# fields (harness.task_ledger). Off by default; the record's header says it either way, and only a
+# registration that says True hands ``supervisor_task_ledger=True`` to run_harness.main.
+REGISTERED_SUPERVISOR_TASK_LEDGER: bool = False
 #: The bounds a shadow registration fixes: run_harness's arguments, by their attribute names.
 SHADOW_BOUND_KEYS = ("window_limit", "max_rounds", "max_model_calls", "no_progress_limit",
                      "live_task_limit", "max_tokens", "max_minutes")
@@ -327,6 +331,7 @@ class Registration:
     engagements: tuple[str, ...] | None = None
     cli_path: str | None = None                             # D69-NC-11, plan item 203
     cli_sha256: str | None = None
+    supervisor_task_ledger: bool = False                    # D69-LEDGER, plan item 239
 
 
 def registered() -> Registration:
@@ -337,7 +342,8 @@ def registered() -> Registration:
                         REGISTERED_SMOKE_FACTORY, shadow=REGISTERED_SHADOW,
                         shadow_factory=REGISTERED_SHADOW_FACTORY, bounds=REGISTERED_BOUNDS,
                         engagements=REGISTERED_ENGAGEMENTS, cli_path=REGISTERED_CLI_PATH,
-                        cli_sha256=REGISTERED_CLI_SHA256)
+                        cli_sha256=REGISTERED_CLI_SHA256,
+                        supervisor_task_ledger=REGISTERED_SUPERVISOR_TASK_LEDGER)
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
@@ -1234,6 +1240,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
                 "code_sha256": checked.code_sha256,
                 "digests": {role: computed[role] for role in ROLES},
                 "supervisor_warn_about_duplicates": computed["supervisor_warn_about_duplicates"],
+                "supervisor_task_ledger": bool(reg.supervisor_task_ledger),   # D69-LEDGER
                 "role_factory": args.role_factory,
                 "role_classes": {key: f"{type(getattr(roles, key)).__module__}."
                                       f"{type(getattr(roles, key)).__qualname__}"
@@ -1258,6 +1265,8 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
         if shadow_factory is not None:                             # D69-NC-9, plan item 196
             handover["shadow_factory"] = shadow_factory
             handover["expected_engagements"] = tuple(reg.engagements or ())
+        if reg.supervisor_task_ledger:                             # D69-LEDGER, plan item 239
+            handover["supervisor_task_ledger"] = True
         loop_code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
                                      observer=record, stop_events=check, **handover)
         code, event, after = loop_code, None, False

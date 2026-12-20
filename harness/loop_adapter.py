@@ -11,7 +11,10 @@ this file to). It has no process entry, no lock and no signal handling: those ar
   one engagement) and closes it before it returns, on every path, including a raised one.
   Nothing is held between two port calls and nothing is shared between two ports. The only
   exception is ``take_snapshot``, which reads the evidence window **and** the registry candidates
-  on one connection, so that both describe one moment.
+  on one connection, so that both describe one moment. With the ledger switch on (D69-LEDGER,
+  plan item 239: ``task_ledger``, off by default) ``plan`` also reads the engagement's ledger of
+  system fields, on a read-only connection of its own (:func:`harness.task_ledger.ledger_of`),
+  and hands it to the Supervisor as the state's tasks and decisions; off, it reads nothing more.
 * **The candidates are read once per round**, by ``take_snapshot``
   (:func:`harness.registry_view.candidates_from_registry`, which applies the allowlist filter),
   and held in the snapshot it returns. ``plan`` and ``work`` use the snapshot's candidates; neither
@@ -57,6 +60,7 @@ from harness.enrolment import EnrolmentReader
 from harness.ports import LiveTask, PlannedTask, PlanResult, WorkResult
 from harness.registry_view import candidates_from_registry
 from harness.round_snapshot import RoundSnapshot, build_state_summary, take_round_snapshot
+from harness.task_ledger import ledger_of
 from harness.task_source import RunTaskLedger, plan_and_create_tasks
 
 #: The task states in which a task is still the loop's business: not yet finished.
@@ -103,6 +107,7 @@ class LoopAdapter:
         window_limit: int,
         live_task_limit: int = LIVE_TASK_LIMIT,
         actor: str = ACTOR,
+        task_ledger: bool = False,
     ) -> None:
         if sandbox is None:
             raise ValueError("a sandbox is required: propose_action builds a real one when it "
@@ -118,6 +123,9 @@ class LoopAdapter:
         self._window_limit = _positive_int("window_limit", window_limit)
         self._live_task_limit = _positive_int("live_task_limit", live_task_limit)
         self._actor = actor
+        if not isinstance(task_ledger, bool):
+            raise ValueError(f"task_ledger is a bool, not {task_ledger!r}")
+        self._task_ledger = task_ledger                 # D69-LEDGER, plan item 239
         self._ledger = RunTaskLedger()
         self._refusals = RefusalCounter()
         self._tasks: dict[str, ProposedTask] = {}
@@ -167,6 +175,10 @@ class LoopAdapter:
         snap = self._own_snapshot(engagement_id, snapshot)
         state = build_state_summary(
             snap.round, engagement_id=engagement_id, objective=self._objective)
+        if self._task_ledger:                           # D69-LEDGER, plan item 239
+            system_fields = ledger_of(engagement_id)
+            state = dataclasses.replace(state, tasks=system_fields.tasks,
+                                        decisions=system_fields.decisions)
         outcome = plan_and_create_tasks(
             supervisor=self._supervisor, state=state, candidates=snap.candidates,
             engagement_id=engagement_id, created_by=self._supervisor.agent_id,
