@@ -54,6 +54,7 @@ are recorded together and can be read back with
 
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 import json
 import logging
@@ -67,7 +68,12 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from agents.base_agent import ProposedAction, ProposedTask, ReviewerOpinion
-from control_plane.audit.logger import record_audit
+from control_plane.api.discovery_history import (
+    PROVENANCE_HISTORY_UNAVAILABLE,
+    RAISED_EVENT,
+    discovery_floor,
+)
+from control_plane.audit.logger import record_audit, record_audit_in_transaction
 from control_plane.canonicalizer.authorization import resolve_authorization
 from control_plane.canonicalizer.metadata import resolve_metadata
 from control_plane.canonicalizer.target import CanonicalizationError, normalize_target
@@ -625,8 +631,21 @@ def propose_action(
     # --- Stage 0: the proposal row, committed -------------------------------
     key = idempotency_key or f"idem-{proposal_id}"
     with engagement_scope(engagement_id) as conn:
-        inserted = _persist_proposal(conn, engagement_id, proposal_id, proposal, target,
-                                     agent_id, key)
+        # D69-R38 (plan item 242): the engagement's history of introduced proposals, read on this
+        # transaction before the row: a once-introduced target is stored, audited and decided as
+        # introduced (raised, never lowered); an unreadable history refuses the proposal.
+        floor = discovery_floor(conn, target=target, discovery=proposal.discovery)
+        if floor.source_proposal_id is not None:
+            proposal = dataclasses.replace(proposal, discovery=dict(floor.discovery))
+            run.proposal = proposal
+        inserted = not floor.refused and _persist_proposal(conn, engagement_id, proposal_id,
+                                                           proposal, target, agent_id, key)
+        if inserted and floor.source_proposal_id is not None:
+            record_audit_in_transaction(
+                conn, engagement_id=engagement_id, actor=actor, event_type=RAISED_EVENT,
+                subject_type="action_proposal", subject_id=proposal_id,
+                payload={"source_proposal_id": floor.source_proposal_id,
+                         "discovery": dict(floor.discovery)})
         if inserted:
             # Attributed to the agent, unlike everything after it, which the
             # orchestrator does. "Which agent asked for this" is otherwise only in the
@@ -642,13 +661,25 @@ def propose_action(
                     "task_id": proposal.task_id,
                 },
             )
-        else:
+        elif not floor.refused:
             existing = conn.execute(
                 text("SELECT proposal_id, action, target ->> 'normalized' AS normalized "
                      "FROM action_proposals "
                      "WHERE engagement_id = :e AND request_idempotency_key = :k"),
                 {"e": engagement_id, "k": key},
             ).mappings().one()
+    if floor.refused:
+        record_audit(
+            engagement_id=engagement_id, actor=actor,
+            event_type="proposal.rejected", subject_type="action_proposal",
+            subject_id=proposal_id, decision=DENY, reasons=(PROVENANCE_HISTORY_UNAVAILABLE,),
+            payload={"action": proposal.action, "target": target.normalized},
+        )
+        return ActionOutcome(
+            decision=DENY, proposal_id=proposal_id,
+            deny_reasons=(PROVENANCE_HISTORY_UNAVAILABLE,),
+            failure=PROVENANCE_HISTORY_UNAVAILABLE,
+        )
     if not inserted:
         proposal_id = existing["proposal_id"]
         if existing["action"] != proposal.action or existing["normalized"] != target.normalized:

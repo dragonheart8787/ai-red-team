@@ -493,7 +493,20 @@ def test_the_in_transaction_audit_writer_is_used_by_the_reconcilers_emit_alone()
     a rollback; the other writer exists for that, and takes no connection."""
     users = {str(p.relative_to(REPO)) for p in _product_files()
              if "record_audit_in_transaction" in _names_used(p)}
-    assert users == {"control_plane/reconciler/emit.py"}, users       # (logger.py only defines it)
+    # Plan item 242 (D69-R38): function_api's stage 0 records a raised discovery with the proposal
+    # row it describes -- a record of a change that committed, the use this docstring names.
+    assert users == {"control_plane/reconciler/emit.py",      # (logger.py only defines it)
+                     "control_plane/api/function_api.py"}, users
+    from control_plane.api.discovery_history import RAISED_EVENT
+
+    tree = ast.parse((REPO / "control_plane/api/function_api.py").read_text())
+    writer = "record_audit_in_transaction"
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and getattr(n.func, "id", getattr(n.func, "attr", None)) == writer]
+    assert len(calls) == 1, [c.lineno for c in calls]
+    (event,) = [k.value for k in calls[0].keywords if k.arg == "event_type"]
+    assert isinstance(event, ast.Name) and event.id == "RAISED_EVENT", ast.unparse(event)
+    assert RAISED_EVENT == "proposal.discovery_raised"
 
 
 def test_record_audit_still_takes_no_connection():
