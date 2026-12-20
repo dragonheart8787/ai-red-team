@@ -157,7 +157,8 @@ def _new():
     assert inspect.signature(LoopAdapter).parameters["task_ledger"].default is False
     assert inspect.signature(run_harness.main).parameters["supervisor_task_ledger"].default is False
     assert run_shadow.Registration.__dataclass_fields__["supervisor_task_ledger"].default is False
-    assert run_shadow.REGISTERED_SUPERVISOR_TASK_LEDGER is False
+    # fourth laboratory shadow registration of plan item 245; restored to False by the commit that empties the registration  # noqa: E501
+    assert run_shadow.REGISTERED_SUPERVISOR_TASK_LEDGER is True
     return task_ledger
 
 
