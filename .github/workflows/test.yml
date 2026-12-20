@@ -41,8 +41,18 @@ jobs:
           if-no-files-found: error
 
   test:
+    # D69 K1 (plan item 248): the two whole-suite rounds run as two parallel jobs of this matrix,
+    # each on its own runner with its own PostgreSQL service, Docker and images, and every step
+    # below identical in both except the round's own run and assertion. fail-fast is off so that
+    # one round failing does not cancel the other: both always print their counts line, and either
+    # failing fails the run. Nothing here may continue on error.
+    name: test (${{ matrix.round }})
     needs: deadline-helper
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [plain, enforced]
 
     services:
       postgres:
@@ -63,6 +73,15 @@ jobs:
           --health-retries 20
 
     steps:
+      - name: Refuse a round this workflow does not know
+        # Each round's run and assertion steps are guarded by matrix.round; an unknown value would
+        # skip all of them and leave a green job that ran nothing.
+        run: |
+          case "${{ matrix.round }}" in
+            plain|enforced) echo "round: ${{ matrix.round }}" ;;
+            *) echo "::error::unknown round '${{ matrix.round }}'"; exit 1 ;;
+          esac
+
       - uses: actions/checkout@v4
         with:
           # The whole history, so that origin/main is there: tests/test_residue_check.py compares
@@ -378,6 +397,7 @@ jobs:
         run: ./scripts/init_db.sh
 
       - name: Run test suite
+        if: matrix.round == 'plain'
         run: .venv/bin/pytest -v -ra --junitxml=junit.xml
 
       - name: Run test suite with task_relation enforcement ON (zero failures expected)
@@ -389,13 +409,15 @@ jobs:
         # or a HUMAN_APPROVAL fixture does not. It is the mechanical check of the caller
         # classification in docs/D68_REVIEWER_SEMANTIC_VALIDATION_DESIGN.md section 12. A red test is
         # a missed caller or a misclassified one: fix the classification, never this step.
-        if: always()
+        # (Its own job since K1, plan item 248: it no longer follows the plain round, so it no longer
+        # needs always() to run after a red plain round.)
+        if: matrix.round == 'enforced'
         env:
           CYBERORCH_TEST_TASK_RELATION_ENFORCE: '1'
         run: .venv/bin/pytest -v -ra --junitxml=junit-enforced.xml
 
       - name: Assert the enforced run had no failure, no error and no skip
-        if: always()
+        if: always() && matrix.round == 'enforced'
         run: |
           .venv/bin/python - <<'PY'
           import sys, xml.etree.ElementTree as ET
@@ -418,7 +440,7 @@ jobs:
         # Belt and braces for the property the whole job exists to protect. A
         # skipped security test is not a passing security test, so any skip
         # fails the build even though pytest itself exits 0.
-        if: always()
+        if: always() && matrix.round == 'plain'
         run: |
           .venv/bin/python - <<'PY'
           import sys, xml.etree.ElementTree as ET
