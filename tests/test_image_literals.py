@@ -49,6 +49,11 @@ NOT_BUILT = {
                        "(tests/test_sandbox_output_cap.py, K2b1); it never reaches Docker",
     "cyberorch/nmap:k2b2-label-check": "built by tests/test_k2b2_images.py (L2) itself from "
                                        "build_nmap_image.sh and removed after the cell (K2b2)",
+    "cyberorch/egress-proxy:r40-check": "built by tests/test_r40_scratch.py (I2) itself from "
+                                        "build_egress_proxy_image.sh and removed after the cell "
+                                        "(R40)",
+    "cyberorch/web-target:r40-check": "built by tests/test_r40_scratch.py (I2) itself from "
+                                      "build_web_target_image.sh and removed after the cell (R40)",
 }
 #: Images a test needs to be missing. These must not be in the set CI has.
 MUST_BE_ABSENT = {
