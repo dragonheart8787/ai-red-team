@@ -120,6 +120,12 @@ def _script_image_literals(script: Path) -> set[str]:
     return found
 
 
+def _base_name(ref: str) -> str:
+    """A base pinned by digest (K2b2, O3), read as the image it names: ``name:tag@sha256:...``
+    is ``name:tag``. A plain reference is returned as it is."""
+    return ref.split("@sha256:", 1)[0]
+
+
 def images_builds_pull(workflow_text: str | None = None) -> set[str]:
     """Base images the build steps of the workflow pull: ``BASE=`` defaults, the registry images the
     Dockerfiles they build are ``FROM``, and literals on a build script's ``docker run/pull``."""
@@ -130,7 +136,7 @@ def images_builds_pull(workflow_text: str | None = None) -> set[str]:
             script = IMAGES / script_name
             base = _script_default(script, "BASE")
             if base:
-                pulled.add(base)
+                pulled.add(_base_name(base))
             pulled |= _script_image_literals(script)
             stem = script_name.removeprefix("build_").removesuffix("_image.sh")
             for dockerfile in IMAGES.glob(f"{stem}*.Dockerfile"):

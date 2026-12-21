@@ -10,7 +10,10 @@
 set -euo pipefail
 
 IMAGE="${IMAGE:-cyberorch/bloodhound:local}"
-BASE="${BASE:-python:3.12-slim}"
+# K2b2 (O3, plan items 253-254): the base is pinned by digest. Upgrading it is an explicit
+# commit that changes this digest (and tests/test_k2b2_images.py's PINNED); the Dockerfile's
+# ARG default stays the tag, so a hand-run docker build still names the same base.
+BASE="${BASE:-python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14}"
 BLOODHOUND_VERSION="${BLOODHOUND_VERSION:-1.9.0}"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

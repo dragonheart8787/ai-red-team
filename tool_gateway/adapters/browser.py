@@ -52,8 +52,9 @@ STDOUT_CAP_BYTES = 1024 * 1024
 STDERR_CAP_BYTES = 256 * 1024
 #: The view's excerpts (``truncated_at``).
 VIEW_EXCERPT_CHARS = 4000
-#: The tool's stdout is one JSON document: a truncated one is a FAILED run.
-JSON_OUTPUT = False
+#: The tool's stdout is one JSON document (the runner's; derive_view json-loads it): a truncated
+#: one is a FAILED run (K2b2, plan items 253-254).
+JSON_OUTPUT = True
 ACTION_NAMESPACE = "web."
 
 #: Navigation writes nothing at the target; any state change a page's script

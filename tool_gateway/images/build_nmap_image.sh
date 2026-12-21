@@ -55,5 +55,11 @@ cp /lib64/ld-linux-x86-64.so.2 "$STAGE/lib64/" 2>/dev/null || true
 printf 'root:x:0:0:root:/:/bin/sh\n' > "$STAGE/etc/passwd"
 printf 'hosts: files\n' > "$STAGE/etc/nsswitch.conf"
 
-tar -C "$STAGE" -c . | docker import - "$IMAGE" >/dev/null
+# K2b2 (O4, plan items 253-254): the image says which nmap it holds, read from the binary that was
+# just copied -- the same "Nmap version X" line nmap.tool_version() reads. No version constant.
+NMAP_VERSION="$(nmap --version | sed -n 's/^Nmap version \([^ ]*\).*/\1/p' | head -n 1)"
+[ -n "$NMAP_VERSION" ] || { echo "error: could not read the nmap version" >&2; exit 1; }
+
+tar -C "$STAGE" -c . \
+    | docker import --change "LABEL cyberorch.nmap_version=$NMAP_VERSION" - "$IMAGE" >/dev/null
 echo "built $IMAGE"

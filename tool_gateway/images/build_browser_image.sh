@@ -12,7 +12,10 @@
 set -euo pipefail
 
 IMAGE="${IMAGE:-cyberorch/browser:local}"
-BASE="${BASE:-ubuntu:24.04}"
+# K2b2 (O3, plan items 253-254): the base is pinned by digest. Upgrading it is an explicit
+# commit that changes this digest (and tests/test_k2b2_images.py's PINNED); the Dockerfile's
+# ARG default stays the tag, so a hand-run docker build still names the same base.
+BASE="${BASE:-ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09}"
 PLAYWRIGHT_VERSION="${PLAYWRIGHT_VERSION:-1.56.0}"
 CHROMIUM_REVISION="${CHROMIUM_REVISION:-1194}"
 
