@@ -165,6 +165,16 @@ from control_plane.graph.store import GraphEdge, GraphNode
 TOOL = "bloodhound-python"
 ACTION = "ad.collect"
 
+# K2b1 (plan items 251, 252): what the sandbox keeps of this tool's output, checked by
+# tool_gateway/output_caps.py when the registry is imported. Not measured; changing a value
+# is an explicit commit, and tests/tool_rows.py holds the same numbers.
+STDOUT_CAP_BYTES = 16 * 1024 * 1024
+STDERR_CAP_BYTES = 256 * 1024
+#: The view's stdout and stderr excerpts.
+VIEW_EXCERPT_CHARS = 2000
+#: The tool's stdout is one JSON document: a truncated one is a FAILED run.
+JSON_OUTPUT = True
+
 #: This tool ships its own image, the same as semgrep's (D43) and for the
 #: same reason -- bloodhound-python is not present in the shared
 #: cyberorch/nmap:local image dispatch_scan's callers default to. Read by
@@ -487,8 +497,8 @@ def derive_view(stdout: str, stderr: str, *, notable_edge_limit: int = 20) -> di
             {"src": e.src.identity_value, "dst": e.dst.identity_value, "edge_type": e.edge_type}
             for e in edges[:notable_edge_limit]
         ],
-        "stdout_excerpt": stdout[:2000],
-        "stderr_excerpt": stderr[:2000],
+        "stdout_excerpt": stdout[:VIEW_EXCERPT_CHARS],
+        "stderr_excerpt": stderr[:VIEW_EXCERPT_CHARS],
     }
 
 

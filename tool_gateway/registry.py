@@ -44,6 +44,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from tool_gateway import output_caps
 from tool_gateway.adapters import (
     ad_collector,
     browser,
@@ -74,6 +75,19 @@ ADAPTERS = MappingProxyType({
     semgrep.ACTION: semgrep,
     gitleaks.ACTION: gitleaks,
 })
+
+
+def _check_output_caps() -> None:
+    """Every adapter's output caps, checked when the registry is imported (K2b1).
+
+    A cap over the sandbox's maximum, one that would cut what the view itself keeps, or an HTTP
+    stdout cap that would cut a default-sized body, stops the import with ``OutputCapError``.
+    """
+    for action, module in ADAPTERS.items():
+        output_caps.check_adapter(action, module)
+
+
+_check_output_caps()
 
 #: A capability naming an action no adapter implements.
 UNKNOWN_ACTION = "no_adapter_for_action"

@@ -89,7 +89,8 @@ class StubSandbox:
 
     def run(self, *, command, network_allowlist, max_duration_seconds,
             run_id=None, stdin=None, ca_cert_pem=None, tmpfs=None, source_mounts=None,
-            engagement_id=None, no_network=False):
+            engagement_id=None, no_network=False,
+            stdout_cap_bytes=None, stderr_cap_bytes=None):  # K2b1, fixture only
         self.runs.append({
             "command": list(command), "allowlist": list(network_allowlist),
             "source_mounts": dict(source_mounts or {}),

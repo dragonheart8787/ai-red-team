@@ -49,6 +49,16 @@ from control_plane.evidence.redaction import redact_snippet
 
 TOOL = "semgrep"
 ACTION = "code.scan"
+
+# K2b1 (plan items 251, 252): what the sandbox keeps of this tool's output, checked by
+# tool_gateway/output_caps.py when the registry is imported. Not measured; changing a value
+# is an explicit commit, and tests/tool_rows.py holds the same numbers.
+STDOUT_CAP_BYTES = 8 * 1024 * 1024
+STDERR_CAP_BYTES = 256 * 1024
+#: The view's stderr excerpt.
+VIEW_EXCERPT_CHARS = 2000
+#: The tool's stdout is one JSON document: a truncated one is a FAILED run.
+JSON_OUTPUT = True
 IMAGE = "cyberorch/semgrep:local"
 
 #: Must track tool_gateway/images/semgrep.Dockerfile's SEMGREP_VERSION build
@@ -353,5 +363,5 @@ def derive_view(
         "finding_count": len(findings),
         "findings_by_severity": by_severity,
         "notable_findings": notable,
-        "stderr_excerpt": stderr[:2000],
+        "stderr_excerpt": stderr[:VIEW_EXCERPT_CHARS],
     }

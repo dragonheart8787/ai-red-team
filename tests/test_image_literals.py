@@ -45,6 +45,8 @@ NOT_BUILT = {
                            "reaches Docker",
     "cyberorch/broken:local": "the IMAGE of a deliberately broken adapter class "
                               "(tests/test_adapter_contract.py); never run",
+    "fake/image:none": "the image of a sandbox whose Docker client is a fake "
+                       "(tests/test_sandbox_output_cap.py, K2b1); it never reaches Docker",
 }
 #: Images a test needs to be missing. These must not be in the set CI has.
 MUST_BE_ABSENT = {

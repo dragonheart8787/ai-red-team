@@ -44,6 +44,16 @@ TOOL = "chromium"
 
 #: The action namespace this adapter serves (§4.1.5).
 ACTION = "web.render"
+
+# K2b1 (plan items 251, 252): what the sandbox keeps of this tool's output, checked by
+# tool_gateway/output_caps.py when the registry is imported. Not measured; changing a value
+# is an explicit commit, and tests/tool_rows.py holds the same numbers.
+STDOUT_CAP_BYTES = 1024 * 1024
+STDERR_CAP_BYTES = 256 * 1024
+#: The view's excerpts (``truncated_at``).
+VIEW_EXCERPT_CHARS = 4000
+#: The tool's stdout is one JSON document: a truncated one is a FAILED run.
+JSON_OUTPUT = False
 ACTION_NAMESPACE = "web."
 
 #: Navigation writes nothing at the target; any state change a page's script
@@ -299,7 +309,9 @@ def build_plan(
     )
 
 
-def derive_view(stdout: str, stderr: str, *, truncated_at: int = 4000) -> dict[str, Any]:
+def derive_view(
+    stdout: str, stderr: str, *, truncated_at: int = VIEW_EXCERPT_CHARS,
+) -> dict[str, Any]:
     """Build the §4.4 derived view from the runner's JSON output.
 
     The runner already emits a structured result; this marks it as untrusted

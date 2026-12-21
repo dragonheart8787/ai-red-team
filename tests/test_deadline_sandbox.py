@@ -114,8 +114,17 @@ class FakeContainer:
     def logs(self, stdout=True, stderr=True):
         return self._stdout if stdout and not stderr else self._stderr
 
+    def attach(self, **kwargs):
+        # K2b1: run() reads the output streamed from attach(), not from logs() (fixture only).
+        return _Frames([(self._stdout or None, self._stderr or None)])
+
     def remove(self, force=False):
         self.removed = True
+
+
+class _Frames(list):
+    def close(self):
+        pass
 
 
 class FakeClient:

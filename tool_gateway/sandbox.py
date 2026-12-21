@@ -121,6 +121,7 @@ import logging
 import os
 import socket
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Mapping, Sequence
@@ -129,6 +130,7 @@ from datetime import datetime
 from typing import Any
 
 from tool_gateway import deadline_helper as dh
+from tool_gateway import output_caps
 
 try:  # pragma: no cover - import guard
     import docker
@@ -352,10 +354,19 @@ class SandboxResult:
     duration_seconds: float
     network_allowlist: tuple[str, ...]
     image: str
+    # K2b1: whether a stream went over its cap (the run was then killed and only the cap was
+    # kept), and the cap that was hit -- stdout's when both were.
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
+    output_cap_bytes: int | None = None
 
     @property
     def succeeded(self) -> bool:
         return self.exit_code == 0 and not self.timed_out
+
+    @property
+    def output_truncated(self) -> bool:
+        return self.stdout_truncated or self.stderr_truncated
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -364,7 +375,72 @@ class SandboxResult:
             "duration_seconds": round(self.duration_seconds, 3),
             "network_allowlist": list(self.network_allowlist),
             "image": self.image,
+            "stdout_truncated": self.stdout_truncated,
+            "stderr_truncated": self.stderr_truncated,
+            "output_cap_bytes": self.output_cap_bytes,
         }
+
+
+#: How long run() waits, once the container has ended, for the reader of its output (K2b1).
+READER_JOIN_SECONDS = 10.0
+
+
+class _CappedReader:
+    """Reads a container's attached output, each stream up to its cap (K2b1).
+
+    The frames are ``(stdout, stderr)`` pairs (``attach(demux=True)``). A frame that takes a stream
+    over its cap keeps only up to the cap, flags that stream, closes the stream, kills the
+    container -- once -- and ends the reading: nothing after it is pulled. ``complete`` is True only
+    when the stream ended by itself or at a cap; anything else (an error, a reader still running
+    when run() gives up on it) leaves the output not known to be whole, and run() counts both
+    streams as truncated.
+    """
+
+    def __init__(self, stream, container, stdout_cap: int, stderr_cap: int):
+        self.stream, self.container = stream, container
+        self.caps = (stdout_cap, stderr_cap)
+        self.kept = (bytearray(), bytearray())
+        self.truncated = [False, False]
+        self.complete = False
+        self.thread = threading.Thread(target=self._read, name="sandbox-output", daemon=True)
+
+    def _take(self, which: int, data: bytes | None) -> None:
+        if not data:
+            return
+        kept, cap = self.kept[which], self.caps[which]
+        room = cap - len(kept)
+        if len(data) > room:
+            kept.extend(data[:max(room, 0)])
+            self.truncated[which] = True
+        else:
+            kept.extend(data)
+
+    def _read(self) -> None:
+        try:
+            for out, err in self.stream:
+                self._take(0, out)
+                self._take(1, err)
+                if self.truncated[0] or self.truncated[1]:
+                    # Our end first: a daemon whose attach writer is blocked on a reader that
+                    # stopped reading does not answer the kill (measured: the kill's POST hung).
+                    with contextlib.suppress(Exception):
+                        self.stream.close()
+                    try:
+                        self.container.kill()
+                    except (DockerException, NotFound):
+                        pass
+                    break
+            self.complete = True
+        except Exception as exc:  # noqa: BLE001 - an unreadable stream is an incomplete output
+            logger.warning("the output of container %s could not be read whole (%s)",
+                           getattr(self.container, "short_id", "?"), type(exc).__name__)
+
+    def cap_hit(self) -> int | None:
+        if self.truncated[0]:
+            return self.caps[0]
+        if self.truncated[1]:
+            return self.caps[1]
+        return None
 
 
 def validate_allowlist(cidrs: Sequence[str]) -> tuple[str, ...]:
@@ -937,6 +1013,8 @@ class DockerSandbox:
         engagement_id: str | None = None,
         no_network: bool = False,
         deadline_helper: Any = _REPOSITORY_HELPER,
+        stdout_cap_bytes: int | None = None,
+        stderr_cap_bytes: int | None = None,
     ) -> SandboxResult:
         """Execute ``command`` confined to ``network_allowlist``.
 
@@ -1000,7 +1078,21 @@ class DockerSandbox:
         ``cyberorch.deadline=none``; nothing in production passes it. The helper becomes the
         container's entrypoint -- an image's own ENTRYPOINT follows it -- and the run's deadline is
         the budget plus ``dh.SLACK_SECONDS``, so the control plane's own timeout fires first.
+
+        ``stdout_cap_bytes`` / ``stderr_cap_bytes`` (K2b1) are how much of each stream is kept;
+        left out, ``output_caps.SANDBOX_MAX_OUTPUT_BYTES`` and ``DEFAULT_STDERR_CAP_BYTES``. The
+        output is read as it arrives (attached before start, like stdin); a stream that goes over
+        its cap is cut there and flagged, and the container is killed. A cap that is not a positive
+        int no larger than the maximum is refused (``NotStarted``) before anything is created.
         """
+        stdout_cap = (output_caps.SANDBOX_MAX_OUTPUT_BYTES if stdout_cap_bytes is None
+                      else stdout_cap_bytes)
+        stderr_cap = (output_caps.DEFAULT_STDERR_CAP_BYTES if stderr_cap_bytes is None
+                      else stderr_cap_bytes)
+        for name, cap in (("stdout", stdout_cap), ("stderr", stderr_cap)):
+            problem = output_caps.cap_problem(cap)
+            if problem is not None:
+                raise NotStarted(f"the {name} output cap is refused: {problem}")
         try:
             allowlist = validate_allowlist(network_allowlist)
         except ValueError as exc:
@@ -1021,6 +1113,7 @@ class DockerSandbox:
             image_entrypoint = self._image_entrypoint(client) if helper is not None else []
         deadline = dh.deadline_for(max_duration_seconds) if helper is not None else None
         container = None
+        output_stream = None
         started = time.monotonic()
         ca_file: str | None = None
         volumes: dict[str, dict[str, str]] = {}
@@ -1074,8 +1167,15 @@ class DockerSandbox:
                 payload_socket = container.attach_socket(
                     params={"stdin": 1, "stream": 1}
                 )
+            # The output, for the same reason (K2b1): an attach made after the container has
+            # exited never returns (measured, docker SDK 7.2.0). Read as it arrives, each stream
+            # up to its cap; logs=True also replays anything written before the attach took hold.
+            output_stream = container.attach(stdout=True, stderr=True, stream=True, logs=True,
+                                             demux=True)
+            reader = _CappedReader(output_stream, container, stdout_cap, stderr_cap)
 
             self._start_container(container)
+            reader.thread.start()
 
             if payload_socket is not None:
                 raw = payload_socket._sock  # noqa: SLF001 - the SDK exposes no other handle
@@ -1104,8 +1204,21 @@ class DockerSandbox:
                     pass
 
             duration = time.monotonic() - started
-            stdout = container.logs(stdout=True, stderr=False).decode(errors="replace")
-            stderr = container.logs(stdout=False, stderr=True).decode(errors="replace")
+            reader.thread.join(READER_JOIN_SECONDS)
+            gave_up = reader.thread.is_alive()
+            if gave_up:
+                # Stuck on a stream that has not ended: close it, and do not trust what was read.
+                logger.warning("the output reader of container %s did not finish; closing it",
+                               getattr(container, "short_id", "?"))
+                output_stream.close()
+                reader.thread.join(1.0)
+            # A stream run() had to close may then look ended; what it held is still unknown.
+            whole = reader.complete and not gave_up
+            stdout_truncated = reader.truncated[0] or not whole
+            stderr_truncated = reader.truncated[1] or not whole
+            cap_hit = reader.cap_hit() or (None if whole else stdout_cap)
+            stdout = bytes(reader.kept[0]).decode(errors="replace")
+            stderr = bytes(reader.kept[1]).decode(errors="replace")
 
             if helper is not None and not timed_out:
                 if exit_code == dh.EXIT_NOT_EXECUTABLE and _is_only_the_helpers_refusal(stderr):
@@ -1122,8 +1235,13 @@ class DockerSandbox:
                 exit_code=exit_code, stdout=stdout, stderr=stderr,
                 timed_out=timed_out, duration_seconds=duration,
                 network_allowlist=allowlist, image=self.image,
+                stdout_truncated=stdout_truncated, stderr_truncated=stderr_truncated,
+                output_cap_bytes=cap_hit,
             )
         finally:
+            if output_stream is not None:
+                with contextlib.suppress(Exception):
+                    output_stream.close()
             # Teardown runs even when the run failed. A leaked container keeps
             # its namespace, and a leaked namespace keeps its route. The
             # network is shared and outlives the run by design, so it is left

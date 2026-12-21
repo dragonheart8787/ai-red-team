@@ -61,6 +61,18 @@ TOOL = "curl"
 #: without the registry learning a new shape. The adapter refuses anything
 #: outside the namespace rather than assuming its caller checked.
 ACTION = "web.get"
+
+# K2b1 (plan items 251, 252): what the sandbox keeps of this tool's output, checked by
+# tool_gateway/output_caps.py when the registry is imported. Not measured; changing a value
+# is an explicit commit, and tests/tool_rows.py holds the same numbers.
+STDOUT_CAP_BYTES = 512 * 1024
+STDERR_CAP_BYTES = 256 * 1024
+#: The view's excerpts (``truncated_at``).
+VIEW_EXCERPT_CHARS = 4000
+#: The tool's stdout is one JSON document: a truncated one is a FAILED run.
+JSON_OUTPUT = False
+#: The largest body a capability gets by default (``http.max_bytes``).
+HTTP_BODY_MAX_BYTES = _http.DEFAULT_MAX_BYTES
 ACTION_NAMESPACE = _http.ACTION_NAMESPACE
 
 #: The only method this tool will ever emit.
@@ -227,7 +239,9 @@ def extract_candidate_targets(body: str) -> list[str]:
     return _http.extract_candidate_targets(body)
 
 
-def derive_view(stdout: str, stderr: str, *, truncated_at: int = 4000) -> dict[str, Any]:
+def derive_view(
+    stdout: str, stderr: str, *, truncated_at: int = VIEW_EXCERPT_CHARS,
+) -> dict[str, Any]:
     """Build the §4.4 derived view — the only thing an LLM is shown."""
     return _http.derive_view(
         stdout, stderr, method=METHOD, truncated_at=truncated_at

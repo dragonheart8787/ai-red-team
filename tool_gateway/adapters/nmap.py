@@ -23,6 +23,16 @@ from typing import Any
 
 TOOL = "nmap"
 
+# K2b1 (plan items 251, 252): what the sandbox keeps of this tool's output, checked by
+# tool_gateway/output_caps.py when the registry is imported. Not measured; changing a value
+# is an explicit commit, and tests/tool_rows.py holds the same numbers.
+STDOUT_CAP_BYTES = 2 * 1024 * 1024
+STDERR_CAP_BYTES = 256 * 1024
+#: The view's excerpts (``truncated_at``).
+VIEW_EXCERPT_CHARS = 4000
+#: The tool's stdout is one JSON document: a truncated one is a FAILED run.
+JSON_OUTPUT = False
+
 #: This tool's side-effect profile, for §4.1's ``writes_data`` /
 #: ``changes_state`` (D34).
 #:
@@ -231,7 +241,9 @@ def build_plan(
     )
 
 
-def derive_view(stdout: str, stderr: str, *, truncated_at: int = 4000) -> dict[str, Any]:
+def derive_view(
+    stdout: str, stderr: str, *, truncated_at: int = VIEW_EXCERPT_CHARS,
+) -> dict[str, Any]:
     """Build the §4.4 derived view — the only thing an LLM is shown.
 
     Everything here is marked untrusted, because all of it came from the

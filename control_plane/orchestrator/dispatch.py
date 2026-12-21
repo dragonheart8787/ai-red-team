@@ -266,6 +266,52 @@ UNPARSEABLE_COLLECTION_RESULT = "unparseable_collection_result"
 #: is neither left ``running`` nor served from the dedup cache as a clean result.
 VIEW_FAILED = "view_failed"
 
+#: K2b1 (plan items 251, 252, O1): a JSON tool whose output the sandbox cut at its cap. The
+#: document cannot be whole, so the run is FAILED with this reason, whatever reason it had.
+OUTPUT_TRUNCATED = "output_truncated"
+
+
+def run_outcome(adapter, result: SandboxResult,
+                incomplete_reason: str | None) -> tuple[str, str | None, bool]:
+    """``(status, incomplete_reason, cacheable)`` of a finished run (K2b1, O1).
+
+    A truncated run of a tool whose stdout is one JSON document is FAILED with
+    :data:`OUTPUT_TRUNCATED`. A truncated text tool keeps the status its exit code gives and is
+    flagged. Neither is ``cacheable``: only a SUCCEEDED, untruncated run gets ``fresh_until``, so
+    ``find_cached_run`` never serves a truncated one.
+    """
+    truncated = result.stdout_truncated or result.stderr_truncated
+    if truncated and adapter.JSON_OUTPUT:
+        incomplete_reason = OUTPUT_TRUNCATED
+    status = SUCCEEDED if result.succeeded and incomplete_reason is None else FAILED
+    return status, incomplete_reason, status == SUCCEEDED and not truncated
+
+
+def evidence_raw(command, result: SandboxResult, adapter) -> bytes:
+    """The raw artifact: the command and both streams. A stream the sandbox cut says so, and at
+    how many bytes (the adapter's cap) -- otherwise the format is unchanged (K2b1)."""
+    out = (f"--- stdout (truncated at {adapter.STDOUT_CAP_BYTES} bytes) ---"
+           if result.stdout_truncated else "--- stdout ---")
+    err = (f"--- stderr (truncated at {adapter.STDERR_CAP_BYTES} bytes) ---"
+           if result.stderr_truncated else "--- stderr ---")
+    return (
+        f"$ {' '.join(command)}\n"
+        f"{out}\n{result.stdout}\n{err}\n{result.stderr}\n"
+    ).encode()
+
+
+def mark_output_truncation(view: dict[str, Any], result: SandboxResult) -> dict[str, Any]:
+    """The dispatcher's ``output_truncated`` key, written after the adapter's view (K2b1, O2 A).
+
+    Present (True) only on a truncated run, over any key of that name the adapter wrote; removed
+    from an untruncated run's view, since only the dispatcher may say it.
+    """
+    view = dict(view)
+    view.pop(OUTPUT_TRUNCATED, None)
+    if result.stdout_truncated or result.stderr_truncated:
+        view[OUTPUT_TRUNCATED] = True
+    return view
+
 #: A capability naming an action no adapter implements.
 UNKNOWN_ACTION = registry.UNKNOWN_ACTION
 
@@ -511,10 +557,7 @@ def _record_scan_result(
     where the output is.
     """
     adapter = started.adapter
-    raw = (
-        f"$ {' '.join(started.plan.command)}\n"
-        f"--- stdout ---\n{result.stdout}\n--- stderr ---\n{result.stderr}\n"
-    ).encode()
+    raw = evidence_raw(started.plan.command, result, adapter)
     evidence_id = f"{EVIDENCE_PREFIX.get(adapter.TOOL, 'TOOL')}-{uuid.uuid4().hex[:12]}"
     path, digest = write_raw_artifact(engagement_id, evidence_id, raw)
     # ``incomplete_reason``: a tool may declare that its exit code cannot tell "found nothing" from
@@ -532,7 +575,8 @@ def _record_scan_result(
         logger.warning("run %s: derived view failed (%s)", started.run_id, type(exc).__name__)
         view = {"untrusted_content": True, "view_failed": type(exc).__name__}
         incomplete_reason = incomplete_reason or VIEW_FAILED
-    status = SUCCEEDED if result.succeeded and incomplete_reason is None else FAILED
+    view = mark_output_truncation(view, result)
+    status, incomplete_reason, cacheable = run_outcome(adapter, result, incomplete_reason)
     audit_extra = ({"scan_incomplete_reason": incomplete_reason}
                    if incomplete_reason is not None else {})
     try:
@@ -542,7 +586,7 @@ def _record_scan_result(
             late = _take_result_stage(conn, proposal_id, started.run_id, detail=status)
             recorded = _finish_run(
                 conn, started.run_id, status, exit_code=result.exit_code,
-                fresh_for_seconds=started.fresh_for_seconds if status == SUCCEEDED else None,
+                fresh_for_seconds=started.fresh_for_seconds if cacheable else None,
                 only_if_status=UNKNOWN_OUTCOME if late else None,
                 of_proposal=proposal_id if late else None,
             )
@@ -877,6 +921,9 @@ def dispatch_scan(
             # Who this run is for (D59): the sandbox keeps two engagements off one
             # network, and cannot know which is which unless it is told.
             engagement_id=engagement_id,
+            # How much of each stream is kept (K2b1).
+            stdout_cap_bytes=started.adapter.STDOUT_CAP_BYTES,
+            stderr_cap_bytes=started.adapter.STDERR_CAP_BYTES,
         ),
         engagement_id=engagement_id, proposal_id=proposal_id, actor=actor,
         run_id=started.run_id,
@@ -1225,6 +1272,8 @@ def dispatch_collection(
                 max_duration_seconds=plan.max_duration_seconds, run_id=started.run_id,
                 source_mounts={mounts[0].host_path: adapter.CONTAINER_CRED_PATH},
                 engagement_id=engagement_id,
+                stdout_cap_bytes=adapter.STDOUT_CAP_BYTES,
+                stderr_cap_bytes=adapter.STDERR_CAP_BYTES,
             ),
             engagement_id=engagement_id, proposal_id=proposal_id, actor=actor,
             run_id=started.run_id,
@@ -1561,6 +1610,8 @@ def dispatch_code_scan(
                 # container itself joins no network, so there is nothing for
                 # another engagement's scan to share with it.
                 no_network=True,
+                stdout_cap_bytes=adapter.STDOUT_CAP_BYTES,
+                stderr_cap_bytes=adapter.STDERR_CAP_BYTES,
             ),
             engagement_id=engagement_id, proposal_id=proposal_id, actor=actor,
             run_id=started.run_id,
