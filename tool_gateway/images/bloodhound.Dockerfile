@@ -30,6 +30,25 @@ ENV PIP_NO_CACHE_DIR=1 \
 RUN pip install --no-cache-dir "bloodhound==${BLOODHOUND_VERSION}" \
     && bloodhound-python --help >/dev/null
 
+# pycryptodome (Crypto) and pycryptodomex (Cryptodome), both pulled in by
+# impacket, ship their own self-test suites, and those carry real, public
+# PEM private-key blocks as test vectors. The image secret scan (plan item
+# 253's K1 cell) found eight of them in CI #418 (plan item 255). A tool image
+# should not carry test data, so both SelfTest directories are deleted here;
+# the scan's definition of a finding is not changed and nothing is exempted.
+# Nothing at run time imports SelfTest. The site-packages path comes from the
+# interpreter, not a hard-coded python3.X. The build fails unless both
+# packages still import, bloodhound-python still runs, and both directories
+# are really gone.
+RUN SITE="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+    && test -d "$SITE/Crypto/SelfTest" \
+    && test -d "$SITE/Cryptodome/SelfTest" \
+    && rm -rf "$SITE/Crypto/SelfTest" "$SITE/Cryptodome/SelfTest" \
+    && python -c "import Crypto, Cryptodome" \
+    && bloodhound-python --help >/dev/null \
+    && test ! -e "$SITE/Crypto/SelfTest" \
+    && test ! -e "$SITE/Cryptodome/SelfTest"
+
 # Provenance, matching every other image built this way (D36/D43).
 RUN mkdir -p /etc/cyberorch \
     && { echo "bloodhound_version=${BLOODHOUND_VERSION}"; \
