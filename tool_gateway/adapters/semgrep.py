@@ -246,6 +246,10 @@ def _read_snippet(repo_local_path: str, rel_path: str, start_line: int, end_line
     return "".join(lines[max(start_line - 1, 0):end_line])
 
 
+def _is_line(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def parse_findings(stdout: str, *, repo_local_path: str) -> list[Finding]:
     """The full parse of semgrep's ``--json`` output.
 
@@ -257,6 +261,21 @@ def parse_findings(stdout: str, *, repo_local_path: str) -> list[Finding]:
     ``dispatch_code_scan`` calls this (before ``git_fetch.cleanup_repo``).
     """
     doc = json.loads(stdout)
+    # The shape first (K2a): a document of the wrong shape is a ValueError, which derive_view
+    # catches, never a TypeError or AttributeError that escapes it. The message names the shape
+    # only, never a value from the output.
+    if not isinstance(doc, dict) or not isinstance(doc.get("results", []), list):
+        raise ValueError("semgrep output is not a JSON object with a results list")
+    for r in doc.get("results", []):
+        extra = r.get("extra", {}) if isinstance(r, dict) else None
+        if not (isinstance(r, dict) and isinstance(r.get("path"), str)
+                and isinstance(r.get("check_id"), str)
+                and all(isinstance(r.get(end), dict) and _is_line(r[end].get("line"))
+                        for end in ("start", "end"))
+                and isinstance(extra, dict)
+                and isinstance(extra.get("severity", ""), str)
+                and isinstance(extra.get("message", ""), str)):
+            raise ValueError("semgrep output has a result of the wrong shape")
     findings = []
     for r in doc.get("results", []):
         rel_path = os.path.relpath(r["path"], CONTAINER_REPO_PATH)

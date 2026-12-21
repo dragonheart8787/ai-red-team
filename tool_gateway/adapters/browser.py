@@ -313,8 +313,14 @@ def derive_view(stdout: str, stderr: str, *, truncated_at: int = 4000) -> dict[s
         parsed = json.loads(stdout or "{}")
     except json.JSONDecodeError:
         parsed = {"parse_error": True}
+    # A document that is valid JSON but not an object is no better than one that does not
+    # parse (K2a), and content that is not text is no content.
+    if not isinstance(parsed, dict):
+        parsed = {"parse_error": True}
 
     content = parsed.get("content_excerpt") or ""
+    if not isinstance(content, str):
+        content = ""
     return {
         "untrusted_content": True,
         "action": ACTION,

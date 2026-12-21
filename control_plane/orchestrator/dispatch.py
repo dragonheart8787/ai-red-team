@@ -261,6 +261,11 @@ EVIDENCE_PREFIX = {
 #: tool reporting success with output this adapter's parser refuses.
 UNPARSEABLE_COLLECTION_RESULT = "unparseable_collection_result"
 
+#: An adapter's derive_view raised on the run's output (K2a, plan item 249). The run is FAILED
+#: the way an incomplete Gitleaks scan is (``scan_incomplete_reason`` in its audit record), so it
+#: is neither left ``running`` nor served from the dedup cache as a clean result.
+VIEW_FAILED = "view_failed"
+
 #: A capability naming an action no adapter implements.
 UNKNOWN_ACTION = registry.UNKNOWN_ACTION
 
@@ -516,8 +521,18 @@ def _record_scan_result(
     # "could not read the input" (Gitleaks, D55). Such a run is FAILED, not SUCCEEDED -- so it is
     # not a clean bill of health in the evidence and, because only SUCCEEDED runs are ever served
     # from the dedup cache, not an "already scanned" for the next proposal either.
-    status = SUCCEEDED if result.succeeded and incomplete_reason is None else FAILED
     view_fn = view_fn or adapter.derive_view
+    # The view is built here, before the transaction, and a view_fn that raises does not leave
+    # the run ``running`` for the reconciler (K2a): the run is FAILED with VIEW_FAILED, the
+    # raw artifact is kept, and the view says only which exception it was -- never its text,
+    # which may quote the tool's output.
+    try:
+        view = view_fn(result.stdout, result.stderr)
+    except Exception as exc:  # noqa: BLE001 - any failure of the view is this outcome
+        logger.warning("run %s: derived view failed (%s)", started.run_id, type(exc).__name__)
+        view = {"untrusted_content": True, "view_failed": type(exc).__name__}
+        incomplete_reason = incomplete_reason or VIEW_FAILED
+    status = SUCCEEDED if result.succeeded and incomplete_reason is None else FAILED
     audit_extra = ({"scan_incomplete_reason": incomplete_reason}
                    if incomplete_reason is not None else {})
     try:
@@ -538,7 +553,7 @@ def _record_scan_result(
             record_evidence(
                 conn, engagement_id=engagement_id, evidence_id=evidence_id,
                 run_id=started.run_id, evidence_type="tool_output", raw=raw,
-                derived_view=view_fn(result.stdout, result.stderr),
+                derived_view=view,
                 tool=adapter.TOOL, tool_version=started.tool_version,
                 ruleset_version=started.ruleset_version,
             )

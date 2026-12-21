@@ -492,6 +492,10 @@ def derive_view(stdout: str, stderr: str, *, notable_edge_limit: int = 20) -> di
     }
 
 
+_NODE_KEYS = ("identity_type", "identity_value", "kind")
+_EDGE_KEYS = ("src", "dst", "edge_type")
+
+
 def parse_graph(stdout: str) -> tuple[list[GraphNode], list[GraphEdge]]:
     """The full, unbounded parse — every discovered node and edge.
 
@@ -513,15 +517,26 @@ def parse_graph(stdout: str) -> tuple[list[GraphNode], list[GraphEdge]]:
     into this one remains open.
     """
     doc = json.loads(stdout)
+    # The shape first (K2a): a document of the wrong shape is a ValueError, the one failure
+    # derive_view and dispatch.py's graph step catch, never a TypeError or AttributeError that
+    # escapes them. The message names the shape only, never a value from the output.
+    if not isinstance(doc, dict):
+        raise ValueError("collection output is not a JSON object")
+    raw_nodes, raw_edges = doc.get("nodes", []), doc.get("edges", [])
+    if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+        raise ValueError("collection output's nodes and edges must be lists")
+    for item, keys in [(n, _NODE_KEYS) for n in raw_nodes] + [(e, _EDGE_KEYS) for e in raw_edges]:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in keys):
+            raise ValueError("collection output has a node or edge of the wrong shape")
     nodes = [
         GraphNode(
             identity_type=n["identity_type"], identity_value=n["identity_value"], kind=n["kind"],
         )
-        for n in doc.get("nodes", [])
+        for n in raw_nodes
     ]
     by_value = {n.identity_value: n for n in nodes}
     edges = []
-    for e in doc.get("edges", []):
+    for e in raw_edges:
         src = by_value.get(e["src"])
         dst = by_value.get(e["dst"])
         if src is None or dst is None:

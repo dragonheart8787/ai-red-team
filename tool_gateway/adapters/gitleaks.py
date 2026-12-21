@@ -160,6 +160,16 @@ def ruleset_version(ruleset_path: str | None = None) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
+def tool_deadline(max_duration_seconds: int) -> int:
+    """When Gitleaks is asked to stop, given when the sandbox will kill it (K2a, O5).
+
+    The same grace margin as every other adapter's (nmap.py, _http.py): the tool's own
+    ``--timeout`` fires first, so a run that overstays ends on the tool's terms, and the
+    sandbox's deadline stays the bound behind it.
+    """
+    return max(1, max_duration_seconds - TOOL_STOP_GRACE_SECONDS)
+
+
 def build_plan(
     *, constraints: Mapping[str, Any], budget: Mapping[str, Any], target: str,
 ) -> GitleaksPlan:
@@ -206,6 +216,8 @@ def build_plan(
     #   --log-level info        the "N commits scanned" summary is what proves the
     #                           repository was read; pinned so a default change
     #                           cannot silently remove it.
+    #   --timeout <n>           the tool's own whole-run limit, tool_deadline() of the
+    #                           budget (K2a, O5); present in 8.30.1's ``git --help``.
     command = [
         "/usr/bin/gitleaks", "git", CONTAINER_REPO_PATH,
         "--config", CONTAINER_RULESET_PATH,
@@ -216,6 +228,7 @@ def build_plan(
         "--log-level", "info",
         "--report-format", "json",
         "--report-path", "-",
+        "--timeout", str(tool_deadline(max_duration)),
     ]
     return GitleaksPlan(
         command=tuple(command), target=target, history_depth=depth,
