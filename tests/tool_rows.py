@@ -25,13 +25,21 @@ Fields:
   computes rather than copies from the target: each must keep its type (``bool``; ``int`` and not
   ``bool``) or its constant value whatever the tool printed.
 
-``stdout_cap`` and ``stderr_cap`` are added by K2b1.
+* ``stdout_cap`` / ``stderr_cap`` -- the bytes of each stream the sandbox keeps (K2b1): the
+  adapter's ``STDOUT_CAP_BYTES`` and ``STDERR_CAP_BYTES`` must equal them
+  (``tests/test_sandbox_output_cap.py``). The values are not measured; changing one is an explicit
+  commit.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+
+KIB = 1024
+MIB = 1024 * KIB
+#: Every tool's stderr cap (K2b1).
+STDERR_CAP = 256 * KIB
 
 
 @dataclass(frozen=True)
@@ -52,6 +60,8 @@ class ToolRow:
     plan_constraints: dict[str, Any]
     plan_target: str
     json_output: bool
+    stdout_cap: int
+    stderr_cap: int
     derive_kwargs: dict[str, Any] = field(default_factory=dict)
     parser: str | None = None
     trusted_bools: tuple[str, ...] = ()
@@ -63,6 +73,7 @@ _NMAP = dict(
     module="tool_gateway.adapters.nmap",
     deadline=Flag("--host-timeout", "{n}s"),
     plan_constraints={}, plan_target="10.78.0.10", json_output=False,
+    stdout_cap=2 * MIB, stderr_cap=STDERR_CAP,
     trusted_bools=("untrusted_content", "nmap_reported_no_route", "stdout_truncated"),
     trusted_ints=("port_count",),
 )
@@ -79,6 +90,7 @@ TOOL_ROWS: dict[str, ToolRow] = {
         module="tool_gateway.adapters.http_get",
         deadline=Flag("--max-time", "{n}"),
         plan_constraints={}, plan_target="10.78.0.10", json_output=False,
+        stdout_cap=512 * KIB, stderr_cap=STDERR_CAP,
         trusted_constants={"method": "GET"}, **_HTTP_TRUSTED,
     ),
     "web.post": ToolRow(
@@ -86,6 +98,7 @@ TOOL_ROWS: dict[str, ToolRow] = {
         deadline=Flag("--max-time", "{n}"),
         plan_constraints={"port": 8080, "path": "/submit", "body": "q=1"},
         plan_target="10.78.0.10", json_output=False,
+        stdout_cap=512 * KIB, stderr_cap=STDERR_CAP,
         trusted_constants={"method": "POST"},
         trusted_bools=("untrusted_content", "redirect_not_followed", "body_truncated",
                        "request_body_was_supplied_by_capability"),
@@ -95,6 +108,7 @@ TOOL_ROWS: dict[str, ToolRow] = {
         module="tool_gateway.adapters.browser",
         deadline=Flag("--nav-timeout-seconds", "{n}"),
         plan_constraints={}, plan_target="app.example.com", json_output=False,
+        stdout_cap=1 * MIB, stderr_cap=STDERR_CAP,
         trusted_bools=("untrusted_content", "refused"),
         trusted_constants={"action": "web.render"},
     ),
@@ -105,7 +119,7 @@ TOOL_ROWS: dict[str, ToolRow] = {
             "invent one (tool_gateway/adapters/ad_collector.py build_plan, on max_queries_issued "
             "and max_duration_seconds); its tool_deadline is defined but not used"),
         plan_constraints={"domain_username": "svc-account"}, plan_target="corp.example.com",
-        json_output=True, parser="parse_graph",
+        json_output=True, stdout_cap=16 * MIB, stderr_cap=STDERR_CAP, parser="parse_graph",
         trusted_bools=("untrusted_content",),
         trusted_ints=("computers_seen", "users_seen", "groups_seen", "edge_count"),
     ),
@@ -115,6 +129,7 @@ TOOL_ROWS: dict[str, ToolRow] = {
             "semgrep's --timeout is per file and rule, not a whole-run limit, and no whole-run "
             "flag of semgrep 1.178.0 has been verified (K2 stage 0, O5)"),
         plan_constraints={}, plan_target="x#main", json_output=True,
+        stdout_cap=8 * MIB, stderr_cap=STDERR_CAP,
         derive_kwargs={"repo_local_path": "/nonexistent-k2a-path"}, parser="parse_findings",
         trusted_bools=("untrusted_content", "first_party_source_content"),
         trusted_ints=("finding_count",),
@@ -123,6 +138,7 @@ TOOL_ROWS: dict[str, ToolRow] = {
         module="tool_gateway.adapters.gitleaks",
         deadline=Flag("--timeout", "{n}"),
         plan_constraints={}, plan_target="x#main", json_output=True,
+        stdout_cap=4 * MIB, stderr_cap=STDERR_CAP,
         derive_kwargs={"repo_local_path": "/nonexistent-k2a-path"},
         trusted_bools=("untrusted_content", "first_party_source_content", "scan_complete"),
         trusted_ints=("finding_count", "omitted_findings"),
