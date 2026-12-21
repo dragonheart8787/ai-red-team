@@ -35,7 +35,31 @@ scratch_stage_python() {
     scratch_stage_libs_for "$PY"
     cp /lib64/ld-linux-x86-64.so.2 "$STAGE/lib64/" 2>/dev/null || true
 
-    cp -r "$PYLIB" "$STAGE/usr/lib/python$PYVER"
+    # The stdlib, and nothing the build host installed on top of it (R40, plan
+    # items 257-258). `cp -r "$PYLIB"` took the whole directory: where the host
+    # keeps its packages in a real dist-packages inside it (site-packages a link
+    # to it), 584 MB of them went into the image, a 292 MB claude binary among
+    # them, with the host's .pth files, one of which ran code at every start of
+    # python. Neither image imports anything outside the stdlib. The packages
+    # are left out by name, directory or link, and every .pth is deleted;
+    # scratch_verify_clean then refuses a tree that still holds either. Other
+    # unknown directories under the stdlib are not stopped here (option a).
+    #
+    # Also left out by name, and printed so the build log shows it (plan item
+    # 258): sitecustomize.py and usercustomize.py, start-up hooks of the same
+    # kind as a .pth (Debian's python links its sitecustomize.py to the host's
+    # /etc), and the config-X.Y-* directory, which only building C extensions
+    # needs. Any other dangling or outward link still fails the build.
+    local left_out
+    left_out="$(find "$PYLIB" -mindepth 1 -maxdepth 1 \( -name sitecustomize.py \
+        -o -name usercustomize.py -o -name 'config-*-*' \) -printf '%f\n' \
+        | LC_ALL=C sort | paste -sd ' ')"
+    echo "staged stdlib: left out by name: ${left_out:-none}"
+    mkdir -p "$STAGE/usr/lib/python$PYVER"
+    find "$PYLIB" -mindepth 1 -maxdepth 1 ! -name site-packages ! -name dist-packages \
+        ! -name sitecustomize.py ! -name usercustomize.py ! -name 'config-*-*' \
+        -exec cp -r {} "$STAGE/usr/lib/python$PYVER/" \;
+    find "$STAGE/usr/lib/python$PYVER" -name '*.pth' -exec rm -f {} +
     rm -rf "$STAGE/usr/lib/python$PYVER"/{test,idlelib,tkinter,turtledemo,ensurepip}
     find "$STAGE/usr/lib/python$PYVER" -name '__pycache__' -type d \
         -exec rm -rf {} + 2>/dev/null || true
@@ -153,4 +177,48 @@ scratch_verify_image() {
             return 1
         }
     done
+}
+
+# Fail the build when the staged tree carries something of the build host
+# (R40, plan items 257-258): a site-packages or dist-packages entry, any .pth,
+# a link that dangles, or a link that leads out of the tree. Called by both
+# build scripts on the finished tree, just before it is tarred. A link's target
+# is read the way the container will: an absolute one from the tree's root.
+# Expects PY and STAGE.
+scratch_verify_clean() {
+    "$PY" -I -S - "$STAGE" <<'PYEOF'
+import os
+import sys
+
+root = os.path.realpath(sys.argv[1])
+problems = []
+
+
+def inside(path):
+    return path == root or path.startswith(root + os.sep)
+
+
+for directory, dirnames, filenames in os.walk(root):
+    for name in sorted(dirnames + filenames):
+        path = os.path.join(directory, name)
+        shown = "/" + os.path.relpath(path, root)
+        if name in ("site-packages", "dist-packages"):
+            problems.append(f"host package directory: {shown}")
+        if name.endswith(".pth"):
+            problems.append(f".pth file: {shown}")
+        if os.path.islink(path):
+            target = os.readlink(path)
+            base = root if os.path.isabs(target) else directory
+            resolved = os.path.realpath(os.path.join(base, target.lstrip("/")))
+            if not inside(resolved):
+                problems.append(f"link out of the tree: {shown} -> {target}")
+            elif not os.path.exists(resolved):
+                problems.append(f"dangling link: {shown} -> {target}")
+for problem in problems:
+    print(f"error: {problem}", file=sys.stderr)
+if problems:
+    print("error: the staged tree is not clean of the build host; refusing to build",
+          file=sys.stderr)
+    raise SystemExit(1)
+PYEOF
 }

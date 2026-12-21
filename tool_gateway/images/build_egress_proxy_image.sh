@@ -65,10 +65,15 @@ if foreign:
     raise SystemExit(1)
 PYEOF
 
+# Nothing of the build host's packages, no .pth, no stray link (R40). The
+# interpreter also starts -I -S: isolated, and without the site module, so no
+# .pth could run even if one were there.
+scratch_verify_clean
+
 tar -C "$STAGE" -c . \
   | docker import \
       --change 'WORKDIR /opt' \
-      --change 'ENTRYPOINT ["/usr/bin/python3", "-u", "/opt/egress_proxy.py"]' \
+      --change 'ENTRYPOINT ["/usr/bin/python3", "-I", "-S", "-u", "/opt/egress_proxy.py"]' \
       - "$IMAGE" >/dev/null
 
 # Asked of the image itself, with no network. `http.server` is what the proxy

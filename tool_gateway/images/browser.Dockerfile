@@ -1,7 +1,7 @@
 # The image the Playwright browser tool runs in (§8.3, D36).
 #
-# Why this is a Dockerfile and not the docker-import scratch route the other
-# three images use (_python_scratch.sh):
+# Why this is a Dockerfile and not the docker-import scratch route the
+# egress-proxy and web-target images use (_python_scratch.sh):
 #
 # Chromium is a different order of magnitude from a stdlib Python interpreter.
 # It is a ~300 MB binary that, at run time, dlopens a set of libraries `ldd`

@@ -217,10 +217,15 @@ chmod 600 "$STAGE/opt/target-key.pem"
 
 # -u for the same buffering reason the print above states; both, because this
 # cost a CI round once already.
+# Nothing of the build host's packages, no .pth, no stray link (R40). The
+# interpreter also starts -I -S: isolated, and without the site module, so no
+# .pth could run even if one were there.
+scratch_verify_clean
+
 tar -C "$STAGE" -c . \
   | docker import \
       --change 'WORKDIR /srv/www' \
-      --change 'CMD ["/usr/bin/python3", "-u", "/opt/target_server.py"]' \
+      --change 'CMD ["/usr/bin/python3", "-I", "-S", "-u", "/opt/target_server.py"]' \
       - "$IMAGE" >/dev/null
 
 scratch_verify_image "$IMAGE" http.server
