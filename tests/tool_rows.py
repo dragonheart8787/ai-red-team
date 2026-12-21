@@ -107,7 +107,7 @@ TOOL_ROWS: dict[str, ToolRow] = {
     "web.render": ToolRow(
         module="tool_gateway.adapters.browser",
         deadline=Flag("--nav-timeout-seconds", "{n}"),
-        plan_constraints={}, plan_target="app.example.com", json_output=False,
+        plan_constraints={}, plan_target="app.example.com", json_output=True,
         stdout_cap=1 * MIB, stderr_cap=STDERR_CAP,
         trusted_bools=("untrusted_content", "refused"),
         trusted_constants={"action": "web.render"},

@@ -47,6 +47,8 @@ NOT_BUILT = {
                               "(tests/test_adapter_contract.py); never run",
     "fake/image:none": "the image of a sandbox whose Docker client is a fake "
                        "(tests/test_sandbox_output_cap.py, K2b1); it never reaches Docker",
+    "cyberorch/nmap:k2b2-label-check": "built by tests/test_k2b2_images.py (L2) itself from "
+                                       "build_nmap_image.sh and removed after the cell (K2b2)",
 }
 #: Images a test needs to be missing. These must not be in the set CI has.
 MUST_BE_ABSENT = {
