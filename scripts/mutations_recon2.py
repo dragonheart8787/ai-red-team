@@ -3,6 +3,7 @@
 
 ``python scripts/mutations_recon2.py --list`` names them. The table that names M1-M17 is the
 pre-registered block of ``tests/test_recon2_whatweb.py``.
+M18 is not in that table: it was added with D4 after the batch (plan item 268).
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ V3 = "test_V3_an_unreadable_file_is_a_failed_run"
 V4 = "test_V4_no_entry_or_two_is_a_failed_run"
 S1 = "test_S1_a_source_from_before_r41_is_refused"
 D1 = "test_D1_another_response_is_another_execution"
+D4 = "test_D4_one_url_fetched_again_with_another_response_is_another_execution"
 R1 = "test_R1_the_source_is_an_input_of_the_run"
 R2 = "test_R2_why_reaches_the_source_and_its_capability"
 B2 = "test_B2_the_checks_come_before_use"
@@ -141,6 +143,20 @@ CATALOGUE = [
                          '    exit 1\n'
                          '}\n'),
              targets=(B2,)),
+    Mutation("RECON2-M18", "the fingerprint has neither the source's id nor its sha256 [review "
+             "layer's task, item 268]", cells(D4),
+             edits=(Edit(DISPATCH,
+                         '           "source_raw_sha256": source_sha256}\n'
+                         '    fingerprint = execution_fingerprint(\n'
+                         '        engagement_id=engagement_id, tool=adapter.TOOL, tool_version=tool_version,\n'
+                         '        normalized_target=target, normalized_params=plan.as_params(),\n'
+                         '        execution_context=fingerprint_context(ctx, NO_EGRESS_ALLOWLIST),\n',
+                         '           "source_raw_sha256": source_sha256}\n'
+                         '    fingerprint = execution_fingerprint(\n'
+                         '        engagement_id=engagement_id, tool=adapter.TOOL, tool_version=tool_version,\n'
+                         '        normalized_target=target, normalized_params=plan.as_params(),\n'
+                         '        execution_context=fingerprint_context(execution_context, NO_EGRESS_ALLOWLIST),\n'),),
+             targets=(D4,)),
 ]
 
 if __name__ == "__main__":

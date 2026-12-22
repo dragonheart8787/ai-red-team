@@ -557,6 +557,32 @@ def test_D2_the_same_source_twice_is_a_dedup_hit(world):
     assert sandbox.runs == [] and len(world.whatweb_runs()) == 1
 
 
+def test_D4_one_url_fetched_again_with_another_response_is_another_execution(world):
+    """Added after commit A (plan item 268; outside the pre-registered block). D1's two sources
+    have two URLs, so its fingerprints differ whatever the context holds. Here the URL is one: the
+    first web.get run's window is ended, and the second fetch gets another response."""
+    from tests.helpers import committing_scope
+    first = world.source(RESPONSE)
+    with committing_scope(world.engagement_id) as conn:
+        ended = conn.execute(
+            text("UPDATE tool_runs SET fresh_until = now() - interval '1 second' "
+                 "WHERE engagement_id = :e AND tool = 'curl'"), {"e": world.engagement_id})
+        assert ended.rowcount == 1
+    second = world.source(RESPONSE.replace("inventory", "inventorY"))
+    assert first != second
+    other = MEASURED.replace("3.13.18", "3.99.1")
+    first_outcome, _ = world.fingerprint(first)
+    second_outcome, sandbox = world.fingerprint(second, _Sandbox(other))
+    assert len(sandbox.runs) == 1
+    runs = world.whatweb_runs()
+    assert len(runs) == 2 and runs[0]["execution_fingerprint"] != runs[1]["execution_fingerprint"]
+    assert [run["execution_context"]["source_evidence_id"] for run in runs] == [first, second]
+    views = {row["evidence_id"]: json.dumps(row["derived_view"]) for row in world.rows(
+        "SELECT evidence_id, derived_view FROM evidence WHERE tool = 'whatweb'")}
+    assert "3.13.18" in views[first_outcome.evidence_id]
+    assert "3.99.1" in views[second_outcome.evidence_id]
+
+
 def test_D3_the_tool_version_is_pinned(world):
     assert _ww().tool_version() == "whatweb-0.6.4"
     world.fingerprint(world.source())
