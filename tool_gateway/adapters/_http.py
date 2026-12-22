@@ -37,6 +37,11 @@ ACTION_NAMESPACE = "web."
 _HEADER_LINE = re.compile(r"^([A-Za-z0-9\-]+):\s*(.*?)\s*$")
 _STATUS_LINE = re.compile(r"^HTTP/(\d(?:\.\d)?)\s+(\d{3})")
 
+#: What the egress proxy writes back to a CONNECT before the tunnel (tool_gateway/egress_proxy.py,
+#: which must stay stdlib-only and cannot import this; the R41 table's W8 holds the two equal).
+#: curl --include prints it ahead of the tunnelled response (R41, plan item 263).
+CONNECT_REPLY = "HTTP/1.1 200 Connection established\r\n\r\n"
+
 # Absolute and scheme-relative URLs, and bare host:port / bare IPv4, anywhere in
 # a body. Deliberately generous: this feeds *discovery*, where over-reporting
 # costs an escalation and under-reporting hides an injected lure (D20).
@@ -261,6 +266,20 @@ def extract_candidate_targets(body: str) -> list[str]:
     return seen
 
 
+def strip_connect_reply(stdout: str) -> str:
+    """``stdout`` without the egress proxy's CONNECT reply in front of it (R41, plan item 263).
+
+    Only a prefix, and only when an HTTP status line follows it: what comes later is the target's,
+    and a body may hold text shaped like a response. Anything else is returned unchanged. The raw
+    artifact is never changed; this is for the derived side, and for any later reader of the same
+    output (the one function, so two readers cannot disagree about where the response starts).
+    """
+    rest = stdout[len(CONNECT_REPLY):]
+    if stdout.startswith(CONNECT_REPLY) and _STATUS_LINE.match(rest):
+        return rest
+    return stdout
+
+
 def derive_view(
     stdout: str, stderr: str, *, method: str, truncated_at: int = 4000,
     extra: Mapping[str, Any] | None = None,
@@ -279,6 +298,7 @@ def derive_view(
     The raw response is kept by the caller under §4.4's raw/derived split; what
     is built here is only ever the derived side.
     """
+    stdout = strip_connect_reply(stdout)
     head, _, body = stdout.partition("\r\n\r\n")
     if not body and "\n\n" in stdout:
         head, _, body = stdout.partition("\n\n")

@@ -479,7 +479,13 @@ def _forward(handler, proxy: PolicyProxy, method: str, url: str) -> None:
         decision="ALLOW", status=status,
     ))
 
-    handler.send_response(status)
+    # The origin's status line and headers, and nothing of the proxy's own (R41, plan item 263):
+    # send_response would put the proxy's Server and Date ahead of the origin's, so a tool would
+    # read the proxy as the target's server whenever the origin sent none. log_request is what
+    # send_response would have logged (log_message is a no-op in these handlers; the access log
+    # is the record above). The origin's Date is forwarded as it came; none is added.
+    handler.log_request(status)
+    handler.send_response_only(status)
     for name, value in resp_headers:
         if name.lower() in _HOP_BY_HOP:
             continue
