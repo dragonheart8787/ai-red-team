@@ -671,7 +671,11 @@ def lab(engagement_id):
             grant={"capability_id": "CAP-RECON2-LAB", "host": LAB_TARGET_IP, "port": 8080,
                    "methods": ["GET"], "max_requests": 1},
             tool_side=[LAB_TOOL_CIDR], target_side=[LAB_TARGET_CIDR], engagement_id=engagement_id)
-        yield endpoint
+        # The target's own Python, read from its container (it is the host's python, staged by
+        # build_web_target_image.sh: 3.13.18 here, 3.12.16 on CI #423's runner).
+        version = _docker("exec", name, "/usr/bin/python3", "-I", "-S", "-c",
+                          "import platform; print(platform.python_version())").stdout.strip()
+        yield endpoint, version
     finally:
         if endpoint is not None:
             box.stop_egress_proxy(endpoint)
@@ -682,6 +686,7 @@ def lab(engagement_id):
 
 def test_E1_web_get_then_http_fingerprint_in_the_lab(engagement_id, registry, lab):
     from tool_gateway.sandbox import DockerSandbox
+    lab, target_python = lab
     world = World(engagement_id, registry, cidr=LAB_TARGET_CIDR, ip=LAB_TARGET_IP,
                   allowlist=[LAB_TOOL_CIDR], proxy=lab.url)
     got = world.propose("web.get", DockerSandbox(), path="/")
@@ -693,7 +698,8 @@ def test_E1_web_get_then_http_fingerprint_in_the_lab(engagement_id, registry, la
     (view,) = world.rows("SELECT derived_view FROM evidence WHERE evidence_id = :v",
                          v=outcome.evidence_id)
     plugins = {p["name"]: p for p in view["derived_view"]["plugins"]}
-    assert "HTTPServer" in plugins and plugins["Python"]["version"] == ["3.13.18"]
+    assert re.fullmatch(r"3\.\d+\.\d+", target_python), target_python
+    assert "HTTPServer" in plugins and plugins["Python"]["version"] == [target_python]
     for evidence_id in (got.evidence_id, outcome.evidence_id):
         (row,) = world.rows("SELECT raw_artifact_path, raw_sha256 FROM evidence "
                             "WHERE evidence_id = :v", v=evidence_id)
