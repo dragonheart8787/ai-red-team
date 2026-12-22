@@ -191,6 +191,11 @@ LAB_BLOCK, LAB_SERVER = "10.96.76.0/29", "10.96.76.2"
 # T4.
 # ===================================== END PREREGISTERED =====================================
 
+# X1's own range, in place of the block's LAB_BLOCK and LAB_SERVER (plan item 271, after CI #425):
+# tests/test_scheduler_actions.py leaves a network for 10.96.76.0/24 until its process ends, and
+# Docker refuses one that overlaps it. An address only; what X1 expects is the block's.
+X1_BLOCK, X1_SERVER = "10.96.78.0/29", "10.96.78.2"
+
 
 # -- what the change adds: asked for first by every cell ------------------------------------------
 
@@ -832,7 +837,7 @@ def _docker(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 @pytest.fixture
 def lab():
-    """lab-dns at LAB_SERVER on the sandbox's own network for LAB_BLOCK; every name is this run's
+    """lab-dns at X1_SERVER on the sandbox's own network for X1_BLOCK; every name is this run's
     own, and all of it is removed afterwards."""
     import os
 
@@ -843,8 +848,8 @@ def lab():
     try:
         subprocess.run([str(ROOT / "tool_gateway/images/build_lab_dns_image.sh")], check=True,
                        capture_output=True, timeout=600, env={**os.environ, "IMAGE": image})
-        network = box.ensure_network([LAB_BLOCK])
-        _docker("run", "-d", "--name", name, "--network", network.name, "--ip", LAB_SERVER, image)
+        network = box.ensure_network([X1_BLOCK])
+        _docker("run", "-d", "--name", name, "--network", network.name, "--ip", X1_SERVER, image)
         deadline = time.monotonic() + 20
         while "listening" not in _docker("logs", name).stdout:
             assert time.monotonic() < deadline, _docker("logs", name, check=False)
@@ -852,13 +857,13 @@ def lab():
         yield name
     finally:
         _docker("rm", "-f", name, check=False)
-        box.remove_network([LAB_BLOCK])
+        box.remove_network([X1_BLOCK])
         _docker("rmi", "-f", image, check=False)
 
 
 def test_X1_the_harness_runs_the_dnsx_image_against_the_lab(db_available, lab, monkeypatch):
     from tool_gateway.sandbox import DEFAULT_IMAGE, DockerSandbox
-    optional = _on(LAB_SERVER, LAB_BLOCK)
+    optional = _on(X1_SERVER, X1_BLOCK)
     images, real, given = [], DockerSandbox.run, DockerSandbox()
 
     def run(self, **kwargs):
@@ -876,4 +881,4 @@ def test_X1_the_harness_runs_the_dnsx_image_against_the_lab(db_available, lab, m
     assert record["cname"] == [f"www.{ZONE}"] and record["a"] == ["10.96.75.80"]
     asked = [line.split() for line in _docker("logs", lab).stdout.splitlines()
              if f"alias.{ZONE}" in line]
-    assert asked and all(line[0] != LAB_SERVER for line in asked)
+    assert asked and all(line[0] != X1_SERVER for line in asked)
