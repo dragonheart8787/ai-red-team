@@ -425,7 +425,9 @@ def test_every_dispatch_sandbox_run_names_its_engagement():
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and n.func.attr == "run" and isinstance(n.func.value, ast.Name)
              and n.func.value.id == "sandbox"]
-    assert len(calls) == 3, "dispatch_scan, dispatch_collection, dispatch_code_scan"
+    # dispatch_fingerprint since recon batch 2 (plan item 266)
+    assert len(calls) == 4, ("dispatch_scan, dispatch_collection, dispatch_code_scan, "
+                             "dispatch_fingerprint")
     for call in calls:
         keywords = {k.arg: k.value for k in call.keywords}
         assert "engagement_id" in keywords, ast.unparse(call)[:80]
@@ -438,9 +440,12 @@ def test_code_scans_join_no_network():
                  and any(k.arg == "source_mounts" for k in n.keywords)
                  and any(k.arg == "network_allowlist" and isinstance(k.value, ast.Name)
                          and k.value.id == "NO_EGRESS_ALLOWLIST" for k in n.keywords)]
-    assert len(run_calls) == 1
-    flag = {k.arg: k.value for k in run_calls[0].keywords}.get("no_network")
-    assert isinstance(flag, ast.Constant) and flag.value is True
+    # dispatch_code_scan's, and since recon batch 2 dispatch_fingerprint's (plan item 266): every
+    # run that mounts its input and records NO_EGRESS_ALLOWLIST joins no network.
+    assert len(run_calls) == 2
+    for call in run_calls:
+        flag = {k.arg: k.value for k in call.keywords}.get("no_network")
+        assert isinstance(flag, ast.Constant) and flag.value is True
 
 
 def test_the_sandbox_unavailable_handler_is_preceded_by_the_not_started_one():

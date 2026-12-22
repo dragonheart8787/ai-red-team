@@ -174,7 +174,9 @@ def test_L2_the_build_script_writes_the_version_it_copies():
 SCANNED = ("cyberorch/nmap:local", "cyberorch/egress-proxy:local", "cyberorch/gitleaks:local",
            "cyberorch/semgrep:local", "cyberorch/browser:local", "cyberorch/bloodhound:local",
            # Recon batch 1 (plan item 261): the dnsx tool image and the lab's DNS server.
-           "cyberorch/dnsx:local", "cyberorch/lab-dns:local")
+           "cyberorch/dnsx:local", "cyberorch/lab-dns:local",
+           # Recon batch 2 (plan item 266): the whatweb tool image.
+           "cyberorch/whatweb:local")
 #: Images deliberately not scanned, and why. Adding one here is a decision, not a fix.
 EXCLUDED = {
     "cyberorch/web-target:local": (

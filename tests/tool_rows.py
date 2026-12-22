@@ -154,4 +154,16 @@ TOOL_ROWS: dict[str, ToolRow] = {
         trusted_ints=("record_count", "unparsable_lines"),
         trusted_constants={"action": "dns.resolve"},
     ),
+    "http.fingerprint": ToolRow(
+        module="tool_gateway.adapters.whatweb",
+        deadline=HelperOnly(
+            "whatweb's --read-timeout and --open-timeout are per request, and in file mode it "
+            "makes none; it has no whole-run flag (whatweb:342-393 read at recon stage 0b)"),
+        plan_constraints={"source_evidence_id": "HTTP-0123456789ab", "port": 8080},
+        plan_target="10.87.0.10",
+        json_output=True, stdout_cap=256 * KIB, stderr_cap=STDERR_CAP,
+        trusted_bools=("untrusted_content", "parsed"),
+        trusted_ints=("plugin_count",),
+        trusted_constants={"action": "http.fingerprint"},
+    ),
 }

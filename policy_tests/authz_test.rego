@@ -1035,3 +1035,43 @@ test_the_goal_signal_adds_to_other_reasons_and_never_replaces_them if {
 	r.decision == "HUMAN_APPROVAL"
 	r.approval_reasons == ["high_risk", "plan_implausible"]
 }
+
+# http.fingerprint joined at recon batch 2 (plan item 265): classification follows
+# web.get, so D32's first two cases hold for it too.
+http_fingerprint_base := object.union(base, {
+	"action": {"action": "http.fingerprint"},
+	"policy": {
+		"actions": {"http.fingerprint": "ALLOW"},
+		"scope_objects": [{
+			"id": "SCOPE-2",
+			"type": "cidr",
+			"value": "10.20.0.0/24",
+			"allowed_actions": ["network.recon", "network.scan", "http.fingerprint"],
+		}],
+	},
+})
+
+test_http_fingerprint_against_an_unclassified_host_needs_a_human if {
+	r := authz.result with input as object.union(http_fingerprint_base, {"resource_metadata": {
+		"known": false,
+		"data_class": [],
+		"classification": {"authority": "UNKNOWN"},
+		"observations": [],
+	}})
+
+	r.decision == "HUMAN_APPROVAL"
+	"unknown_classification_for_action_class" in r.approval_reasons
+}
+
+test_http_fingerprint_against_a_classified_non_sensitive_host_runs_unattended if {
+	r := authz.result with input as object.union(http_fingerprint_base, {"resource_metadata": {
+		"known": true,
+		"data_class": ["network_service"],
+		"resource_class": ["web_content"],
+		"classification": {"authority": "AUTHORITATIVE"},
+		"observations": [],
+	}})
+
+	r.decision == "ALLOW"
+	count(r.approval_reasons) == 0
+}

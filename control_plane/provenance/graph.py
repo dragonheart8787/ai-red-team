@@ -40,6 +40,11 @@ ISSUED = "issued"
 EXECUTED = "executed"
 PRODUCED = "produced"
 SUPPORTS = "supports"
+#: An evidence row a run read as its input (recon batch 2, plan item 265): http.fingerprint reads
+#: the response a web.get run's evidence holds. Drawn EVIDENCE -> RUN, from the run's committed
+#: ``execution_context.source_evidence_id``, so "why do we believe this fingerprint" walks back
+#: through the response it was read from to the web.get run, its capability and its scope object.
+INPUT_OF = "input_of"
 
 
 @dataclass(frozen=True)
@@ -212,7 +217,12 @@ def record_provenance(conn: Connection, *, engagement_id: str, proposal_id: str)
     ran = False
     runs = conn.execute(
         text("""
-            SELECT run_id, capability_id FROM tool_runs
+            SELECT run_id, capability_id,
+                   -- only dispatch_fingerprint writes this key itself (over the caller's); any
+                   -- other tool's execution_context is the caller's and draws no input edge
+                   CASE WHEN tool = 'whatweb'
+                        THEN execution_context->>'source_evidence_id' END AS source
+            FROM tool_runs
             WHERE proposal_id = :p
               AND (status IN ('succeeded', 'unknown_outcome') OR exit_code IS NOT NULL)
             ORDER BY started_at, run_id
@@ -221,6 +231,8 @@ def record_provenance(conn: Connection, *, engagement_id: str, proposal_id: str)
     ).mappings().all()
     for run in runs:
         ran = True
+        if run["source"]:
+            edge("evidence", run["source"], "tool_run", run["run_id"], INPUT_OF)
         if run["capability_id"]:
             edge("capability", run["capability_id"], "tool_run", run["run_id"], EXECUTED)
         for evidence_id in conn.execute(

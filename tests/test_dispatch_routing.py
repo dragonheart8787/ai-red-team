@@ -60,19 +60,21 @@ from control_plane.api import function_api
 from control_plane.orchestrator.dispatch import (
     dispatch_code_scan,
     dispatch_collection,
+    dispatch_fingerprint,
     dispatch_scan,
 )
 from tool_gateway import registry
 
-#: The only three dispatch functions that exist. Not read off
-#: ``function_api._DISPATCH_FUNCTIONS`` itself -- that would make this file
-#: check the table against a copy of itself. These are the same three
-#: ``import``s ``function_api.py`` makes, so a fourth dispatch function
-#: nobody imported here cannot silently pass either check below.
+#: The only four dispatch functions that exist (the fourth, dispatch_fingerprint, since recon
+#: batch 2, plan item 266). Not read off ``function_api._DISPATCH_FUNCTIONS`` itself -- that would
+#: make this file check the table against a copy of itself. These are the same four ``import``s
+#: ``function_api.py`` makes, so a fifth dispatch function nobody imported here cannot silently
+#: pass either check below.
 _KNOWN_DISPATCH_FUNCTIONS = {
     "dispatch_scan": dispatch_scan,
     "dispatch_collection": dispatch_collection,
     "dispatch_code_scan": dispatch_code_scan,
+    "dispatch_fingerprint": dispatch_fingerprint,
 }
 
 #: One (action, adapter) pair per entry in ``registry.ADAPTERS`` -- the
@@ -170,9 +172,9 @@ def test_every_registered_action_routes_to_its_declared_dispatch_function(
 
 
 def test_dispatch_functions_table_is_exhaustive_over_known_names():
-    """``function_api._DISPATCH_FUNCTIONS`` names exactly the three real
+    """``function_api._DISPATCH_FUNCTIONS`` names exactly the four real
     dispatch functions -- not a subset (which would ``KeyError`` for some
-    adapter's declared name) and not a superset (a fourth function nothing
+    adapter's declared name) and not a superset (a fifth function nothing
     declares would be dead routing table, easy to mistake for reachable).
     """
     assert set(function_api._DISPATCH_FUNCTIONS) == set(_KNOWN_DISPATCH_FUNCTIONS)

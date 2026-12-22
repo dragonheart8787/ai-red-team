@@ -620,7 +620,7 @@ def test_B2_the_checks_come_before_use():
     tree_check = script.index('[ "$tree" = "$WHATWEB_TREE_SHA256" ]')
     copy = script.index('cp -a "$src/whatweb"')
     gem_check = script.index("sha256sum -c -")
-    build = script.index("docker build")
+    build = script.index("\ndocker build")
     assert commit_check < copy and tree_check < copy and gem_check < build
     assert "--network none" in script[build:script.index("\n", build + 40)]
     assert re.search(r"gem install --local\b.*public_suffix-7\.1\.0\.gem", DOCKERFILE.read_text())
@@ -653,7 +653,7 @@ def _docker(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 
 @pytest.fixture
-def lab():
+def lab(engagement_id):
     from tool_gateway.sandbox import DockerSandbox
     box = DockerSandbox()
     name = f"cyberorch-recon2-target-{uuid.uuid4().hex[:8]}"
@@ -670,7 +670,7 @@ def lab():
         endpoint = box.start_egress_proxy(
             grant={"capability_id": "CAP-RECON2-LAB", "host": LAB_TARGET_IP, "port": 8080,
                    "methods": ["GET"], "max_requests": 1},
-            tool_side=[LAB_TOOL_CIDR], target_side=[LAB_TARGET_CIDR])
+            tool_side=[LAB_TOOL_CIDR], target_side=[LAB_TARGET_CIDR], engagement_id=engagement_id)
         yield endpoint
     finally:
         if endpoint is not None:

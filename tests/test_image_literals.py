@@ -192,6 +192,7 @@ def test_the_set_ci_has_is_read_from_the_workflow_and_is_not_empty():
 BUILD_BASES = {
     "python:3.12-slim": "semgrep and bloodhound: a Python application with its own dependency tree",
     "ubuntu:24.04": "browser: Chromium and its libraries are too large for the scratch route",
+    "ruby:3.2-slim": "whatweb (recon batch 2): a Ruby program with its plugin tree and two gems",
 }
 
 

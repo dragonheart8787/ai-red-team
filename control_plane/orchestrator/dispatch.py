@@ -24,8 +24,12 @@ enforced by a conditional UPDATE rather than a read followed by a write.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import logging
+import os
+import shutil
+import tempfile
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -59,6 +63,7 @@ from tool_gateway.adapters import (
     http_post,
     nmap,
     semgrep,
+    whatweb,
 )
 from tool_gateway.sandbox import (
     TOOL_CA_PATH,
@@ -276,7 +281,7 @@ adapter_for = registry.adapter_for
 EVIDENCE_PREFIX = {
     nmap.TOOL: "NMAP", http_get.TOOL: "HTTP", http_post.TOOL: "HTTP",
     browser.TOOL: "BROWSER", ad_collector.TOOL: "ADCOLLECT", semgrep.TOOL: "CODE",
-    gitleaks.TOOL: "SECRETS", dnsx.TOOL: "DNS",
+    gitleaks.TOOL: "SECRETS", dnsx.TOOL: "DNS", whatweb.TOOL: "FINGERPRINT",
 }
 
 #: A malformed collection result: the run succeeded, but its stdout could
@@ -1682,6 +1687,226 @@ def dispatch_code_scan(
     finally:
         for fetched in fetched_out:
             cleanup_repo(fetched.local_path)
+
+
+#: The source evidence of an http.fingerprint run may not be used (recon batch 2, plan item 265):
+#: not in this engagement, not a web.get run's, the run not succeeded or truncated, another URL,
+#: a raw artifact whose sha256 is not the recorded one, or a response the preprocessing refuses.
+SOURCE_REFUSED = "source_evidence_refused"
+#: The only action whose evidence http.fingerprint reads. Looked up in the registry, not named as
+#: a module here, so the fingerprint path is bound to no adapter by name (the D55/D56 check).
+FINGERPRINT_SOURCE_ACTION = "web.get"
+
+
+def fingerprint_source(
+    conn: Connection, *, engagement_id: str, source_evidence_id: str, url: str,
+) -> tuple[bytes, str]:
+    """The response an http.fingerprint run reads, and the source's sha256 (plan item 265).
+
+    Every check is made here, in the control plane, before any file or container exists; any
+    failure raises ``whatweb.SourceRefused`` with the reason and the run is refused. Nothing is
+    read from a raw artifact whose bytes do not hash to the digest recorded when it was written.
+    """
+    row = conn.execute(
+        text("""
+            SELECT e.raw_artifact_path, e.raw_sha256, e.derived_view, r.status, r.tool,
+                   r.normalized_params, c.action
+            FROM evidence e
+            JOIN tool_runs r ON r.run_id = e.run_id
+            LEFT JOIN capabilities c ON c.capability_id = r.capability_id
+            WHERE e.evidence_id = :e AND e.engagement_id = :eng AND r.engagement_id = :eng
+        """),
+        {"e": source_evidence_id, "eng": engagement_id},
+    ).mappings().one_or_none()
+    if row is None:
+        raise whatweb.SourceRefused("no evidence of a run with this id in this engagement")
+    source_adapter = registry.adapter_for(FINGERPRINT_SOURCE_ACTION)
+    if row["action"] != FINGERPRINT_SOURCE_ACTION or row["tool"] != source_adapter.TOOL:
+        raise whatweb.SourceRefused("the evidence was not produced by a web.get run")
+    if row["status"] != SUCCEEDED:
+        raise whatweb.SourceRefused(f"the web.get run is {row['status']!r}, not succeeded")
+    if (row["derived_view"] or {}).get(OUTPUT_TRUNCATED):
+        raise whatweb.SourceRefused("the web.get run's output was truncated")
+    if (row["normalized_params"] or {}).get("url") != url:
+        raise whatweb.SourceRefused("the web.get run fetched another URL")
+    try:
+        with open(row["raw_artifact_path"], "rb") as handle:
+            raw = handle.read()
+    except OSError:
+        raise whatweb.SourceRefused("the raw artifact cannot be read") from None
+    if hashlib.sha256(raw).hexdigest() != row["raw_sha256"]:
+        raise whatweb.SourceRefused("the raw artifact's sha256 is not the recorded one")
+    return whatweb.response_from_raw(raw), row["raw_sha256"]
+
+
+def _fingerprint_start(
+    conn: Connection, *, engagement_id: str, proposal_id: str, capability, target: str,
+    actor: str, execution_context: Mapping[str, Any] | None, fresh_for_seconds: int,
+    response_out: list,
+) -> DispatchOutcome | _Started:
+    """The first stage of an http.fingerprint run (plan item 265): the plan, the source checks,
+    the response file (appended to ``response_out`` the moment it exists, so the caller removes
+    it however the run ends), the fingerprint, the claim and the ``running`` run row.
+
+    No request budget is spent: nothing leaves the container, which has no network.
+    """
+    capability, refusal = _fresh_capability(conn, engagement_id, capability)
+    if refusal is not None:
+        return refusal
+
+    def refuse(reason: str, payload: Mapping[str, Any]) -> DispatchOutcome:
+        record_audit(
+            engagement_id=engagement_id, actor=actor,
+            event_type="tool_run.refused", subject_type="action_proposal",
+            subject_id=proposal_id, decision=DENY_DECISION, reasons=(reason,),
+            payload={**payload, "capability_id": capability.capability_id},
+        )
+        _set_state(conn, proposal_id, FAILED)
+        return DispatchOutcome(False, None, FAILED, reason=reason)
+
+    adapter = registry.adapter_for(capability.action)
+    if adapter is None or getattr(adapter, "NEEDS_DISPATCH", None) != "dispatch_fingerprint":
+        return refuse(registry.UNKNOWN_ACTION, {"action": capability.action})
+    try:
+        plan = adapter.build_plan(
+            constraints=capability.constraints, budget=capability.budget.as_dict(),
+            target=target,
+        )
+    except adapter.AdapterError as exc:
+        return refuse(UNBUILDABLE_PLAN, {"tool": adapter.TOOL, "error": str(exc),
+                                         "constraints": dict(capability.constraints)})
+    try:
+        response, source_sha256 = fingerprint_source(
+            conn, engagement_id=engagement_id, source_evidence_id=plan.source_evidence_id,
+            url=plan.url)
+    except whatweb.SourceRefused as exc:
+        return refuse(SOURCE_REFUSED, {"tool": adapter.TOOL, "error": str(exc),
+                                       "source_evidence_id": plan.source_evidence_id})
+
+    directory = tempfile.mkdtemp(prefix="cyberorch-fingerprint-")
+    response_out.append(directory)
+    os.chmod(directory, 0o755)
+    path = os.path.join(directory, "response.http")
+    with open(path, "xb") as handle:
+        handle.write(response)
+    os.chmod(path, 0o644)
+
+    tool_version = adapter.tool_version()
+    ctx = {**dict(execution_context or {}), "source_evidence_id": plan.source_evidence_id,
+           "source_raw_sha256": source_sha256}
+    fingerprint = execution_fingerprint(
+        engagement_id=engagement_id, tool=adapter.TOOL, tool_version=tool_version,
+        normalized_target=target, normalized_params=plan.as_params(),
+        execution_context=fingerprint_context(ctx, NO_EGRESS_ALLOWLIST),
+    )
+    cached = find_cached_run(conn, fingerprint)
+    if cached is not None:
+        _set_state(conn, proposal_id, SUCCEEDED)
+        return DispatchOutcome(False, cached["run_id"], SUCCEEDED, reason="dedup_hit")
+    if not claim_for_dispatch(conn, proposal_id):
+        state = conn.execute(
+            text("SELECT dispatch_state FROM action_proposals WHERE proposal_id = :p"),
+            {"p": proposal_id},
+        ).scalar_one_or_none()
+        return DispatchOutcome(False, None, state or QUEUED, reason="not_claimable")
+
+    run_id = f"RUN-{uuid.uuid4().hex[:12]}"
+    conn.execute(
+        text("""
+            INSERT INTO tool_runs (run_id, engagement_id, proposal_id, capability_id,
+                tool, tool_version, normalized_target, normalized_params,
+                execution_context, execution_fingerprint, status, network_allowlist,
+                started_at)
+            VALUES (:run, :eng, :pid, :cap, :tool, :tver, :target,
+                    CAST(:params AS jsonb), CAST(:ctx AS jsonb), :fp, :status,
+                    :allowlist, now())
+        """),
+        {
+            "run": run_id, "eng": engagement_id, "pid": proposal_id,
+            "cap": capability.capability_id, "tool": adapter.TOOL, "tver": tool_version,
+            "target": target, "params": _json(plan.as_params()), "ctx": _json(ctx),
+            "fp": fingerprint, "status": RUNNING, "allowlist": list(NO_EGRESS_ALLOWLIST),
+        },
+    )
+    _set_state(conn, proposal_id, RUNNING)
+    stages.take(conn, proposal_id,
+                expected=stages.BEFORE_DISPATCH, new=stages.DISPATCHING)
+    record_audit(
+        engagement_id=engagement_id, actor=actor, event_type="tool_run.started",
+        subject_type="tool_run", subject_id=run_id,
+        payload={"tool": adapter.TOOL, "target": target, "command": list(plan.command),
+                 "source_evidence_id": plan.source_evidence_id,
+                 "source_raw_sha256": source_sha256,
+                 "capability_id": capability.capability_id},
+    )
+    return _Started(
+        run_id=run_id, adapter=adapter, plan=plan, tool_version=tool_version,
+        target=target, allowlist=list(NO_EGRESS_ALLOWLIST),
+        capability_id=capability.capability_id, fresh_for_seconds=fresh_for_seconds,
+    )
+
+
+def dispatch_fingerprint(
+    *,
+    engagement_id: str,
+    proposal_id: str,
+    capability,
+    target: str,
+    actor: str,
+    sandbox: DockerSandbox | None = None,
+    execution_context: Mapping[str, Any] | None = None,
+    fresh_for_seconds: int = 1800,
+) -> DispatchOutcome:
+    """Run one http.fingerprint: start, run, record -- the stages of :func:`dispatch_scan`.
+
+    The container has no network (``no_network=True``, no proxy, no allowlist it joins); its one
+    input is the response file, mounted read-only. The file's directory is removed in the
+    ``finally`` however the stages end. A run whose output whatweb could not make a result of is
+    FAILED (``whatweb.scan_incomplete_reason``), never a clean empty answer.
+    """
+    response_out: list = []
+    try:
+        started = _begin(
+            engagement_id, proposal_id,
+            lambda conn: _fingerprint_start(
+                conn, engagement_id=engagement_id, proposal_id=proposal_id,
+                capability=capability, target=target, actor=actor,
+                execution_context=execution_context, fresh_for_seconds=fresh_for_seconds,
+                response_out=response_out,
+            ),
+        )
+        if isinstance(started, DispatchOutcome):
+            return started
+        adapter = started.adapter
+        plan = started.plan
+        sandbox = sandbox or DockerSandbox(image=adapter.IMAGE)
+        ran = _execute(
+            lambda: sandbox.run(
+                command=plan.command,
+                network_allowlist=NO_EGRESS_ALLOWLIST,
+                max_duration_seconds=plan.max_duration_seconds, run_id=started.run_id,
+                source_mounts={os.path.join(response_out[0], "response.http"):
+                               adapter.CONTAINER_RESPONSE_PATH},
+                engagement_id=engagement_id,
+                no_network=True,  # only loopback: no proxy, no route anywhere
+                stdout_cap_bytes=adapter.STDOUT_CAP_BYTES,
+                stderr_cap_bytes=adapter.STDERR_CAP_BYTES,
+            ),
+            engagement_id=engagement_id, proposal_id=proposal_id, actor=actor,
+            run_id=started.run_id,
+        )
+        if isinstance(ran, DispatchOutcome):
+            return ran
+        incomplete_reason = (adapter.scan_incomplete_reason(ran.stdout, ran.stderr)
+                             if ran.succeeded else None)
+        return _record_scan_result(
+            engagement_id=engagement_id, proposal_id=proposal_id, actor=actor,
+            started=started, result=ran, incomplete_reason=incomplete_reason,
+            view_fn=lambda out, err: adapter.derive_view(out, err, target=plan.url),
+        )
+    finally:
+        for directory in response_out:
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 def _finish_run(

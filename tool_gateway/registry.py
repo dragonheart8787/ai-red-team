@@ -54,6 +54,7 @@ from tool_gateway.adapters import (
     http_post,
     nmap,
     semgrep,
+    whatweb,
 )
 
 #: Action → adapter module.
@@ -76,6 +77,7 @@ ADAPTERS = MappingProxyType({
     semgrep.ACTION: semgrep,
     gitleaks.ACTION: gitleaks,
     dnsx.ACTION: dnsx,
+    whatweb.ACTION: whatweb,
 })
 
 

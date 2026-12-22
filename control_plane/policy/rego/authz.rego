@@ -159,8 +159,12 @@ observed_data_class contains class if {
 # the exclusion anywhere (found at D56, when every adapter had to state its
 # position). The exemption D32's reasoning keeps -- a fragment incidental to
 # identifying a service -- does not reach a rendered document.
+#
+# http.fingerprint joined at recon batch 2 (plan item 265), the owner's decision:
+# classification follows web.get. It reads no host, but what it reads is the
+# whole response a web.get run fetched -- the same document, so the same gate.
 requires_known_classification if {
-	some pattern in {"data.*", "web.get", "web.post", "web.put", "web.delete", "web.render", "code.*"}
+	some pattern in {"data.*", "web.get", "web.post", "web.put", "web.delete", "web.render", "code.*", "http.fingerprint"}
 	pattern_matches(pattern, input.action.action)
 }
 

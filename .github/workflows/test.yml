@@ -228,6 +228,13 @@ jobs:
         # (from the release's own checksums file) before it is used.
         run: ./tool_gateway/images/build_dnsx_image.sh
 
+      - name: Build the whatweb image
+        # Recon batch 2's http.fingerprint: whatweb in file mode, in a container with no network.
+        # The source is fetched by its pinned commit id and checked (the id, and a sha256 of its
+        # file list), the two gems against their pinned sha256, and the image is built with
+        # docker build --network none (gem install --local).
+        run: ./tool_gateway/images/build_whatweb_image.sh
+
       - name: Build the lab DNS image
         # The one nameserver a dns.resolve test points dnsx at: stdlib only, a fixed table of
         # records, REFUSED for everything else, no recursion, no forwarding.

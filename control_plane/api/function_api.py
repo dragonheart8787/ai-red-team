@@ -89,6 +89,7 @@ from control_plane.orchestrator.dispatch import (
     TIMED_OUT,
     dispatch_code_scan,
     dispatch_collection,
+    dispatch_fingerprint,
     dispatch_scan,
 )
 from control_plane.plan_fit import class_store as plan_classes
@@ -302,6 +303,7 @@ _DISPATCH_FUNCTIONS = {
     "dispatch_scan": dispatch_scan,
     "dispatch_collection": dispatch_collection,
     "dispatch_code_scan": dispatch_code_scan,
+    "dispatch_fingerprint": dispatch_fingerprint,
 }
 
 
@@ -1591,6 +1593,12 @@ def execution_constraints(
     # checks it against network_allowlist before any container starts.
     if target_block.get("dns_server") is not None:
         constraints["dns_server"] = target_block["dns_server"]
+    # source_evidence_id (recon batch 2, plan item 265): the web.get evidence http.fingerprint
+    # reads. Carried by the same rule; dispatch_fingerprint checks it against the database (same
+    # engagement, a succeeded and untruncated web.get run of the same URL, the sha256) before
+    # anything is written or run.
+    if target_block.get("source_evidence_id") is not None:
+        constraints["source_evidence_id"] = target_block["source_evidence_id"]
     return constraints
 
 
