@@ -53,6 +53,7 @@ from tool_gateway import registry
 from tool_gateway.adapters import (
     ad_collector,
     browser,
+    dnsx,
     gitleaks,
     http_get,
     http_post,
@@ -182,6 +183,29 @@ def _take_result_stage(
     return True
 
 
+def dns_server_outside_allowlist(
+    dns_server: str | None, allowlist: Sequence[str],
+) -> str | None:
+    """Why a run's ``dns_server`` may not be used, or None when it may (D49; shared since recon
+    batch 1).
+
+    The nameserver a tool is told to ask is an address it will send packets to, so it must be in
+    the run's network_allowlist like the target itself -- the check that was inline in
+    ``dispatch_collection`` since D49, moved here unchanged so that ``dns.resolve`` (dnsx, through
+    ``dispatch_scan``) is held to the same rule. No ``dns_server`` is no refusal. The text is the
+    refusal's ``error`` in the audit record, exactly as D49 wrote it.
+    """
+    if dns_server is None:
+        return None
+    dns_ip = ipaddress.ip_address(dns_server)
+    if not any(
+        dns_ip in ipaddress.ip_network(cidr, strict=False) for cidr in allowlist
+    ):
+        return (f"dns_server {dns_server!r} is outside "
+                f"network_allowlist {list(allowlist)!r}")
+    return None
+
+
 def fingerprint_context(
     execution_context: Mapping[str, Any] | None, allowlist: Sequence[str],
 ) -> dict[str, Any]:
@@ -252,7 +276,7 @@ adapter_for = registry.adapter_for
 EVIDENCE_PREFIX = {
     nmap.TOOL: "NMAP", http_get.TOOL: "HTTP", http_post.TOOL: "HTTP",
     browser.TOOL: "BROWSER", ad_collector.TOOL: "ADCOLLECT", semgrep.TOOL: "CODE",
-    gitleaks.TOOL: "SECRETS",
+    gitleaks.TOOL: "SECRETS", dnsx.TOOL: "DNS",
 }
 
 #: A malformed collection result: the run succeeded, but its stdout could
@@ -769,6 +793,28 @@ def _scan_start(
         return DispatchOutcome(False, None, FAILED, reason=UNBUILDABLE_PLAN)
     tool_version = adapter.tool_version()
     allowlist = network_allowlist or [target]
+    # A plan that names a nameserver (dns.resolve, recon batch 1) is held to ad.collect's D49
+    # rule: the nameserver must be in the run's network_allowlist, checked before anything
+    # starts. With no allowlist given there is nothing to check it against (the fallback above is
+    # the target, a name for dns.resolve), and that is refused too, never let through.
+    plan_dns_server = getattr(plan, "dns_server", None)
+    if plan_dns_server is not None:
+        dns_refusal = (
+            f"dns_server {plan_dns_server!r} needs an explicit network_allowlist"
+            if not network_allowlist
+            else dns_server_outside_allowlist(plan_dns_server, allowlist)
+        )
+        if dns_refusal is not None:
+            record_audit(
+                engagement_id=engagement_id, actor=actor,
+                event_type="tool_run.refused", subject_type="action_proposal",
+                subject_id=proposal_id, decision=DENY_DECISION,
+                reasons=(UNBUILDABLE_PLAN,),
+                payload={"tool": adapter.TOOL, "error": dns_refusal,
+                         "capability_id": capability.capability_id},
+            )
+            _set_state(conn, proposal_id, FAILED)
+            return DispatchOutcome(False, None, FAILED, reason=UNBUILDABLE_PLAN)
     fingerprint = execution_fingerprint(
         engagement_id=engagement_id, tool=adapter.TOOL, tool_version=tool_version,
         normalized_target=target, normalized_params=plan.as_params(),
@@ -1094,23 +1140,23 @@ def _collection_start(
     # domain_username-without-credential_id case above uses, for the
     # identical reason: the plan is well-formed on its own terms and still
     # cannot be run given what else is true about this dispatch.
-    if plan.dns_server is not None:
-        dns_ip = ipaddress.ip_address(plan.dns_server)
-        if not any(
-            dns_ip in ipaddress.ip_network(cidr, strict=False) for cidr in allowlist
-        ):
-            record_audit(
-                engagement_id=engagement_id, actor=actor,
-                event_type="tool_run.refused", subject_type="action_proposal",
-                subject_id=proposal_id, decision=DENY_DECISION,
-                reasons=(UNBUILDABLE_PLAN,),
-                payload={"tool": adapter.TOOL,
-                         "error": f"dns_server {plan.dns_server!r} is outside "
-                                  f"network_allowlist {list(allowlist)!r}",
-                         "capability_id": capability.capability_id},
-            )
-            _set_state(conn, proposal_id, FAILED)
-            return DispatchOutcome(False, None, FAILED, reason=UNBUILDABLE_PLAN)
+    #
+    # Since recon batch 1 the check is dns_server_outside_allowlist, shared with dns.resolve's
+    # path through dispatch_scan; what ad.collect gets from it is unchanged to the byte (plan
+    # item 260, the table's AD1).
+    dns_refusal = dns_server_outside_allowlist(plan.dns_server, allowlist)
+    if dns_refusal is not None:
+        record_audit(
+            engagement_id=engagement_id, actor=actor,
+            event_type="tool_run.refused", subject_type="action_proposal",
+            subject_id=proposal_id, decision=DENY_DECISION,
+            reasons=(UNBUILDABLE_PLAN,),
+            payload={"tool": adapter.TOOL,
+                     "error": dns_refusal,
+                     "capability_id": capability.capability_id},
+        )
+        _set_state(conn, proposal_id, FAILED)
+        return DispatchOutcome(False, None, FAILED, reason=UNBUILDABLE_PLAN)
 
     # A different credential against the same domain is a different
     # execution (D11-3/§7 v0.3's own reasoning, already applied to D43's

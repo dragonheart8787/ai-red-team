@@ -143,4 +143,15 @@ TOOL_ROWS: dict[str, ToolRow] = {
         trusted_bools=("untrusted_content", "first_party_source_content", "scan_complete"),
         trusted_ints=("finding_count", "omitted_findings"),
     ),
+    "dns.resolve": ToolRow(
+        module="tool_gateway.adapters.dnsx",
+        deadline=HelperOnly(
+            "dnsx's -timeout is per query, and dnsx 1.3.1 has no whole-run flag "
+            "(internal/runner/options.go read at recon stage 0b)"),
+        plan_constraints={"dns_server": "10.96.75.53"}, plan_target="www.lab.cyberorch.test",
+        json_output=True, stdout_cap=256 * KIB, stderr_cap=STDERR_CAP,
+        trusted_bools=("untrusted_content",),
+        trusted_ints=("record_count", "unparsable_lines"),
+        trusted_constants={"action": "dns.resolve"},
+    ),
 }

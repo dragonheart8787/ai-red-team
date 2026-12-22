@@ -48,6 +48,7 @@ from tool_gateway import output_caps
 from tool_gateway.adapters import (
     ad_collector,
     browser,
+    dnsx,
     gitleaks,
     http_get,
     http_post,
@@ -74,6 +75,7 @@ ADAPTERS = MappingProxyType({
     ad_collector.ACTION: ad_collector,
     semgrep.ACTION: semgrep,
     gitleaks.ACTION: gitleaks,
+    dnsx.ACTION: dnsx,
 })
 
 

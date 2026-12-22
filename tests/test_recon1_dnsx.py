@@ -527,14 +527,18 @@ def lab():
     import os
 
     from tool_gateway.sandbox import DockerSandbox
-    image = f"cyberorch/lab-dns:recon1-{uuid.uuid4().hex[:8]}"
-    subprocess.run([str(IMAGES / "build_lab_dns_image.sh")], check=True, capture_output=True,
-                   timeout=600, env={**os.environ, "IMAGE": image})
-    box = DockerSandbox(image=image)
-    network = box.ensure_network([LAB_CIDR])
+    # A tag of this run's own (owner's condition at B, plan item 261): unique per run, and removed
+    # in the finally below whether the build, the start or any cell succeeded or failed. The
+    # network and the container are removed there too; every removal tolerates absence.
+    image = f"cyberorch/lab-dns:recon1-{uuid.uuid4().hex}"
     name = f"cyberorch-lab-dns-{uuid.uuid4().hex[:8]}"
-    _docker("run", "-d", "--name", name, "--network", network.name, "--ip", LAB_DNS_IP, image)
+    box = DockerSandbox(image=image)
     try:
+        subprocess.run([str(IMAGES / "build_lab_dns_image.sh")], check=True,
+                       capture_output=True, timeout=600, env={**os.environ, "IMAGE": image})
+        network = box.ensure_network([LAB_CIDR])
+        _docker("run", "-d", "--name", name, "--network", network.name, "--ip", LAB_DNS_IP,
+                image)
         deadline = time.monotonic() + 20
         while "listening" not in _docker("logs", name).stdout:
             assert time.monotonic() < deadline, _docker("logs", name, check=False)
@@ -645,3 +649,64 @@ def test_N7_end_to_end_against_the_lab(engagement_id, lab):
     assert all(line.split()[2] == f"alias.{ZONE}" for line in lines), lines
     assert asked == sorted(["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA"]), lines
     assert len(sources) == 1 and LAB_DNS_IP not in sources
+
+
+# --- Added after commit A (plan item 261, the owner's condition 6 at B) -------------------------
+# Not in the pre-registered block. X1 and X2 lock the two cases a run with no output can be: the
+# nameserver did not answer (FAILED, view_failed, the reason readable in the evidence and the
+# audit record) and every query was answered with no record (SUCCEEDED, record_count 0).
+# Mutations RECON1-M10 and RECON1-M11 each make the two the same, one way or the other.
+
+class _OutputSandbox:
+    """Answers every run with the given streams, exit 0 (what dnsx does in both cases)."""
+
+    def __init__(self, stdout: str, stderr: str) -> None:
+        self.stdout, self.stderr, self.runs = stdout, stderr, 0
+
+    def run(self, **kwargs):
+        from tool_gateway.sandbox import SandboxResult
+        self.runs += 1
+        return SandboxResult(exit_code=0, stdout=self.stdout, stderr=self.stderr,
+                             timed_out=False, duration_seconds=0.1,
+                             network_allowlist=tuple(kwargs["network_allowlist"]), image="stub")
+
+
+def _run_and_records(engagement_id, sandbox):
+    from tests.helpers import committing_scope
+    with committing_scope(engagement_id) as conn:
+        _, outcome = _dispatch_dns(conn, engagement_id, dns_server=LAB_DNS_IP, sandbox=sandbox,
+                                   network_allowlist=[LAB_CIDR])
+        evidence = conn.execute(
+            text("SELECT derived_view FROM evidence WHERE evidence_id = :e"),
+            {"e": outcome.evidence_id}).scalar_one()
+        run = conn.execute(text("SELECT status, fresh_until FROM tool_runs WHERE run_id = :r"),
+                           {"r": outcome.run_id}).mappings().one()
+        audit = conn.execute(
+            text("SELECT event_type, payload FROM audit_log WHERE engagement_id = :e "
+                 "AND subject_id = :r AND event_type LIKE 'tool_run.%' "
+                 "AND event_type <> 'tool_run.started'"),
+            {"e": engagement_id, "r": outcome.run_id}).mappings().one()
+    return outcome, evidence, dict(run), dict(audit)
+
+
+def test_X1_a_nameserver_that_did_not_answer_is_a_failed_run_that_says_why(engagement_id):
+    outcome, evidence, run, audit = _run_and_records(engagement_id,
+                                                     _OutputSandbox("", UNANSWERED))
+    assert outcome.state == "failed"
+    assert evidence == {"untrusted_content": True, "view_failed": "ResolverDidNotAnswer"}
+    assert run["status"] == "failed" and run["fresh_until"] is None
+    assert audit["event_type"] == "tool_run.failed"
+    assert audit["payload"]["scan_incomplete_reason"] == "view_failed"
+    # The audit record names no reason of its own (dispatch's view_failed path writes the class
+    # name into the view only); it points at the evidence row that does.
+    assert audit["payload"]["evidence_id"] == outcome.evidence_id
+
+
+def test_X2_no_output_and_no_warning_is_an_answer_with_no_records(engagement_id):
+    outcome, evidence, run, audit = _run_and_records(engagement_id, _OutputSandbox("", ""))
+    assert outcome.state == "succeeded"
+    assert evidence["records"] == [] and evidence["record_count"] == 0
+    assert "view_failed" not in evidence
+    assert run["status"] == "succeeded" and run["fresh_until"] is not None
+    assert audit["event_type"] == "tool_run.succeeded"
+    assert "scan_incomplete_reason" not in audit["payload"]

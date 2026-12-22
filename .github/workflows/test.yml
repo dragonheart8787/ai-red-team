@@ -222,6 +222,17 @@ jobs:
         # needed it, only the live-run script did.)
         run: ./tool_gateway/images/build_bloodhound_image.sh
 
+      - name: Build the dnsx image
+        # Recon batch 1's dns.resolve runs in a container of its own, built by the gitleaks
+        # route: the pinned dnsx release zip, checked against the sha256 pinned in the script
+        # (from the release's own checksums file) before it is used.
+        run: ./tool_gateway/images/build_dnsx_image.sh
+
+      - name: Build the lab DNS image
+        # The one nameserver a dns.resolve test points dnsx at: stdlib only, a fixed table of
+        # records, REFUSED for everything else, no recursion, no forwarding.
+        run: ./tool_gateway/images/build_lab_dns_image.sh
+
       - name: Verify Docker can enforce the network boundary
         # Checked explicitly and early so a runner without usable Docker
         # networking reports that, rather than surfacing as a wall of

@@ -1102,3 +1102,35 @@ def test_0031_adds_only_the_enrolment_table_of_the_harness_and_takes_it_back(scr
     scratch.alembic("upgrade", "0031")
     assert not snapshot_diff(s31, scratch.snapshot()), "\n".join(
         snapshot_diff(s31, scratch.snapshot()))
+
+
+def test_0032_rebuilds_the_scheduler_view_with_dns_resolve_and_takes_it_back(scratch):
+    """Recon batch 1 (plan item 261): only scheduler_proposals' definition changes, by one action
+    in its list; the grant to scheduler_reader stays; downgrade gives 0031's schema back."""
+    def viewdef() -> str:
+        with scratch.engine.begin() as conn:
+            return conn.execute(text(
+                "SELECT pg_get_viewdef(CAST(:v AS regclass))"),
+                {"v": f"{scratch.name}.scheduler_proposals"}).scalar_one()
+
+    scratch.alembic("upgrade", "0031")
+    s31, f31, v31 = scratch.snapshot(), scratch.fingerprint(), viewdef()
+    assert "'dns.resolve'" not in v31
+
+    scratch.alembic("upgrade", "0032")
+    s32, f32, v32 = scratch.snapshot(), scratch.fingerprint(), viewdef()
+    assert "'dns.resolve'::text" in v32
+    assert v32.replace(", 'dns.resolve'::text", "") == v31
+    assert f32 == f31
+    assert {k for k in set(s31) | set(s32) if s31.get(k) != s32.get(k)} == {
+        "view:scheduler_proposals", "alembic:version"}, sorted(snapshot_diff(s31, s32))
+
+    scratch.alembic("downgrade", "0031")
+    assert scratch.revision() == "0031"
+    assert viewdef() == v31
+    assert not snapshot_diff(s31, scratch.snapshot()), "\n".join(
+        snapshot_diff(s31, scratch.snapshot()))
+
+    scratch.alembic("upgrade", "0032")
+    assert viewdef() == v32
+    assert not snapshot_diff(s32, scratch.snapshot())
