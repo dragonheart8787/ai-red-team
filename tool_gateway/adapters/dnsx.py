@@ -91,6 +91,12 @@ SOA_FIELDS = ("name", "ns", "mailbox", "serial", "refresh", "retry", "expire", "
 #: Per field, the most values kept, and the longest value.
 MAX_VALUES = 32
 MAX_VALUE_CHARS = 255
+#: The whole view, as the harness writes it into a prompt (``json.dumps`` with ``sort_keys`` and
+#: ``ensure_ascii=False``): every record value is text the nameserver's owner chooses, and without
+#: this one record may reach 50159 characters (measured, plan item 269). Values that do not fit are
+#: dropped whole, never cut, and counted in ``dropped_values``. Cut here and nowhere later, so that
+#: what the model reads and what provenance searches stay one string.
+VIEW_MAX_CHARS = 16384
 
 #: The warning dnsx prints when the nameserver gave no answer at all (measured).
 _UNANSWERED = re.compile(r"^\[WRN\] (\d+) domains? failed to resolve", re.M)
@@ -207,14 +213,14 @@ def build_plan(
 def _strings(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [v[:MAX_VALUE_CHARS] for v in value if isinstance(v, str)][:MAX_VALUES]
+    return [v[:MAX_VALUE_CHARS] for v in value if isinstance(v, str)]
 
 
 def _soa(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         return []
     out = []
-    for entry in value[:MAX_VALUES]:
+    for entry in value:
         if not isinstance(entry, Mapping):
             continue
         kept: dict[str, Any] = {}
@@ -228,6 +234,59 @@ def _soa(value: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _view(records: list[dict[str, Any]], *, kept: int, dropped: int,
+          unparsable: int) -> dict[str, Any]:
+    return {
+        "untrusted_content": True,
+        "action": ACTION,
+        "records": records,
+        "record_count": kept,
+        "dropped_values": dropped,
+        "unparsable_lines": unparsable,
+    }
+
+
+def _bounded(found: list[tuple[Any, list[tuple[str, Any]]]], unparsable: int) -> dict[str, Any]:
+    """The view of ``found`` -- per record its host and its values in order -- within the limits:
+    ``MAX_VALUES`` records, ``MAX_VALUES`` values of a field, ``VIEW_MAX_CHARS`` in all. From the
+    first value that does not fit, every later one is dropped. ``dropped_values`` counts each value
+    left out, and a record left out that had none as one."""
+    total = sum(max(1, len(values)) for _host, values in found)
+    records: list[dict[str, Any]] = []
+    kept = dropped = 0
+    full = False
+
+    def fits() -> bool:
+        # with the largest counts possible, so the finished view is never longer than this one
+        view = _view(records, kept=total, dropped=total, unparsable=unparsable)
+        return len(json.dumps(view, sort_keys=True, ensure_ascii=False)) <= VIEW_MAX_CHARS
+
+    for host, values in found:
+        entry: dict[str, Any] = {"host": host}
+        if not full and len(records) < MAX_VALUES:
+            records.append(entry)
+            if not fits():
+                records.pop()
+                full = True
+        if not records or records[-1] is not entry:
+            dropped += max(1, len(values))
+            continue
+        for key, value in values:
+            if full or len(entry.get(key, ())) >= MAX_VALUES:
+                dropped += 1
+                continue
+            entry.setdefault(key, []).append(value)
+            if fits():
+                kept += 1
+                continue
+            entry[key].pop()
+            if not entry[key]:
+                del entry[key]
+            full = True
+            dropped += 1
+    return _view(records, kept=kept, dropped=dropped, unparsable=unparsable)
+
+
 def derive_view(stdout: str, stderr: str) -> dict[str, Any]:
     """The §4.4 derived view: the records, from a whitelist of fields, and counts.
 
@@ -236,13 +295,16 @@ def derive_view(stdout: str, stderr: str) -> dict[str, Any]:
     ``has_internal_ips``, ``status_code`` (the last query's rcode, not the answer's -- measured),
     ``resolver``, ``timestamp``, ``query-time`` and any field this list does not name.
 
+    At most ``VIEW_MAX_CHARS`` characters in all; ``record_count`` is the values in the view and
+    ``dropped_values`` those the limits left out, both counted here and never read from the output.
+
     A nameserver that did not answer is not "no records": dnsx exits 0 with no output either way,
     and only its warning tells them apart. That run raises here, so dispatch records it FAILED
     (``view_failed``) and it is never served from the dedup cache as an empty answer.
     """
     if _UNANSWERED.search(stderr or ""):
         raise ResolverDidNotAnswer("the resolver did not answer (dnsx: failed to resolve)")
-    records: list[dict[str, Any]] = []
+    found: list[tuple[Any, list[tuple[str, Any]]]] = []
     unparsable = 0
     for line in (stdout or "").splitlines():
         if not line.strip():
@@ -256,25 +318,9 @@ def derive_view(stdout: str, stderr: str) -> dict[str, Any]:
             unparsable += 1
             continue
         host = record.get("host")
-        entry: dict[str, Any] = {
-            "host": host[:MAX_VALUE_CHARS] if isinstance(host, str) else None,
-        }
-        for key in VIEW_LIST_FIELDS:
-            values = _strings(record.get(key))
-            if values:
-                entry[key] = values
-        soa = _soa(record.get("soa"))
-        if soa:
-            entry["soa"] = soa
-        if len(records) < MAX_VALUES:
-            records.append(entry)
-    record_count = sum(
-        len(r.get(key, ())) for r in records for key in (*VIEW_LIST_FIELDS, "soa")
-    )
-    return {
-        "untrusted_content": True,
-        "action": ACTION,
-        "records": records,
-        "record_count": record_count,
-        "unparsable_lines": unparsable,
-    }
+        found.append((
+            host[:MAX_VALUE_CHARS] if isinstance(host, str) else None,
+            [(key, value) for key in VIEW_LIST_FIELDS for value in _strings(record.get(key))]
+            + [("soa", entry) for entry in _soa(record.get("soa"))],
+        ))
+    return _bounded(found, unparsable)

@@ -19,6 +19,11 @@ from control_plane.registry.scope_registry import list_scope_objects
 from harness.action_allowlist import candidates_from_scope_objects
 
 
-def candidates_from_registry(conn: Connection) -> tuple[ScopeCandidate, ...]:
-    """The live scope objects of the current engagement, filtered to the allowlist."""
+def candidates_from_registry(
+    conn: Connection, *, optional: tuple[str, ...] = (),
+) -> tuple[ScopeCandidate, ...]:
+    """The live scope objects of the current engagement, filtered to the allowlist and the
+    optional actions this run turned on (none by default; D69-TOOLS T1, plan item 269)."""
+    if optional:
+        return candidates_from_scope_objects(list_scope_objects(conn), optional=optional)
     return candidates_from_scope_objects(list_scope_objects(conn))

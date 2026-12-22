@@ -112,6 +112,10 @@ The three new reasons, and `authorized_scope_missing`, are added to
 
 - **`web.*` and `ad.collect` also have egress**, but their scope objects (for example `ad_domain`) have
   no block to derive, so the caller's allowlist is still not checked for those two kinds of action.
+- **`dns.resolve`** is not in `NETWORK_ACTIONS` either: its allowlist is not derived or compared
+  here. In the harness it is a registration value checked before the run starts
+  (`harness/optional_actions.py`, D69-TOOLS T1, plan item 269); dispatch refuses a `dns_server`
+  outside the allowlist it is given.
 - **Code actions** (`code.scan`, `code.secrets`) join no network; they are outside the rules.
 - **A direct caller of `dispatch_scan`** does not pass through `_dispatch` and is not checked by
   R-a to R-c; only R-d's backstop applies to it.

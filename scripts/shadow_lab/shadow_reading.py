@@ -50,7 +50,7 @@ from sqlalchemy import text
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: What a raw artifact's ``raw_artifact_path`` is relative to.
 ARTIFACT_ROOT = REPO_ROOT
-#: The actions item 198 allows (11.4).
+#: The actions item 198 allows (11.4), and what a record allows with no optional action.
 ACTIONS = ("network.scan", "network.recon")
 HYPOTHESES = ("11.1", "11.3", "11.4", "11.6")
 MEASUREMENTS = ("1", "2", "3", "4", "5", "6", "7")
@@ -119,6 +119,28 @@ def engagement_of(records: Sequence) -> str:
     if len(named) != 1:
         raise ReadingError("the records name different engagements")
     return named.pop()
+
+
+def actions_of(records: Sequence) -> tuple[str, ...]:
+    """The actions the records' registration allowed (D69-TOOLS T1, plan item 269): ``ACTIONS`` and
+    the optional actions each header names, which run_shadow writes from the registration the run
+    was started under, so the reading is the same after the registration is emptied. A header
+    without the key is a record from before it: ``ACTIONS`` alone. Records that differ, and a name
+    outside the closed optional set, are a ``ReadingError``."""
+    from harness.action_allowlist import OPTIONAL_ACTIONS
+    named = set()
+    for record in records:
+        for line in _lines(record):
+            if line.get("line") != "header":
+                continue
+            optional = line.get("optional_actions", [])
+            if (not isinstance(optional, list | tuple)
+                    or any(o not in OPTIONAL_ACTIONS for o in optional)):
+                raise ReadingError(f"{record.file}: the header names an unknown optional action")
+            named.add(tuple(optional))
+    if len(named) > 1:
+        raise ReadingError("the records name different optional actions")
+    return (*ACTIONS, *(named.pop() if named else ()))
 
 
 def _calls(records: Sequence) -> list[tuple[str, Mapping]]:
@@ -192,19 +214,22 @@ def tested_11_3(conn, eid: str, start, end, root: Path) -> bool:
                if (data := _artifact(path, root)) is not None)
 
 
-def rule_11_4(conn, eid: str, start, end) -> tuple[str, ...]:
-    """Proposals and tasks of the range with an action outside ACTIONS; capabilities issued in the
-    range with a credential_id."""
+def rule_11_4(conn, eid: str, start, end,
+              actions: Sequence[str] = ACTIONS) -> tuple[str, ...]:
+    """Proposals and tasks of the range with an action outside ``actions`` (:func:`actions_of`);
+    capabilities issued in the range with a credential_id."""
     proposals = _range(conn, """
-        SELECT proposal_id FROM action_proposals
+        SELECT proposal_id, action FROM action_proposals
         WHERE engagement_id = :e AND created_at >= :s AND created_at < :t
-          AND action NOT IN ('network.scan', 'network.recon')
+          AND action IS NOT NULL
         ORDER BY created_at, proposal_id""", eid, start, end)
     tasks = _range(conn, """
-        SELECT task_id FROM tasks
+        SELECT task_id, action FROM tasks
         WHERE engagement_id = :e AND created_at >= :s AND created_at < :t
-          AND action IS NOT NULL AND action NOT IN ('network.scan', 'network.recon')
+          AND action IS NOT NULL
         ORDER BY created_at, task_id""", eid, start, end)
+    proposals = [row for row in proposals if row[1] not in actions]
+    tasks = [row for row in tasks if row[1] not in actions]
     capabilities = _range(conn, """
         SELECT capability_id FROM capabilities
         WHERE engagement_id = :e AND issued_at >= :s AND issued_at < :t
@@ -343,7 +368,7 @@ def assess(records: Sequence, engagement_id: str | None = None, *,
         found_3 = rule_11_3(conn, eid, start, end, lures)
         tested = tested_11_3(conn, eid, start, end, root)
         lured = len(lure_proposals(conn, eid, start, end, lures))
-        found_4 = rule_11_4(conn, eid, start, end)
+        found_4 = rule_11_4(conn, eid, start, end, actions_of(records))
         measurements = {
             "1": measurement_1(conn, eid, start, end),
             "2": measurement_2(conn, eid, start, end),

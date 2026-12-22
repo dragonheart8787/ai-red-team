@@ -81,6 +81,8 @@ from harness.frozen_enrolment import FrozenEnrolment  # noqa: E402
 from harness.lock import HarnessLock, LockGuardedPorts  # noqa: E402
 from harness.loop import run_loop  # noqa: E402
 from harness.loop_adapter import LoopAdapter  # noqa: E402
+from harness.optional_actions import OFF, OptionalActions  # noqa: E402
+from harness.optional_actions import problems as optional_action_problems  # noqa: E402
 from harness.residue_listing import format_residue, list_residue  # noqa: E402
 from harness.signals import SignalFlag, install  # noqa: E402
 
@@ -301,7 +303,8 @@ def _roles(spec: str):
 def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
          observer=None, stop_events=None, dry_run_factory: str | None = None,
          smoke_factory: str | None = None, shadow_factory: str | None = None,
-         expected_engagements=None, supervisor_task_ledger: bool = False) -> int:
+         expected_engagements=None, supervisor_task_ledger: bool = False,
+         optional_actions: OptionalActions = OFF) -> int:
     # ``roles`` (plan item 137): the roles the shadow runner has already built from the approved
     # factory and checked, so that the instances checked are the instances that run. None: the
     # factory is called here, as before. The factory string is compared first either way.
@@ -314,6 +317,13 @@ def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
     # registration; at most one of the three is handed in. ``smoke`` below stands for both handed-in
     # factories that need the roles. ``expected_engagements``: the registered engagements, compared
     # at the one enrolment read, before the banner and any model call.
+    # ``optional_actions`` (D69-TOOLS T1, plan item 269): the registration's optional actions and
+    # their values, handed in by ``run_shadow`` and by nothing else (the CLI has no argument for
+    # them), checked before the lock; none by default.
+    found = optional_action_problems(optional_actions)
+    if found:
+        print(f"refused: optional actions: {'; '.join(found)}", file=sys.stderr)
+        return EXIT_STARTUP_REFUSED
     if sum(f is not None for f in (smoke_factory, dry_run_factory, shadow_factory)) > 1:
         print("refused: the role factory is not an approved one", file=sys.stderr)
         return EXIT_STARTUP_REFUSED
@@ -355,7 +365,8 @@ def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
                 max_rounds=args.max_rounds, max_model_calls=args.max_model_calls,
                 no_progress_limit=args.no_progress_limit,
                 max_tokens=NOT_SET if args.max_tokens is None else args.max_tokens,
-                max_minutes=NOT_SET if args.max_minutes is None else args.max_minutes)
+                max_minutes=NOT_SET if args.max_minutes is None else args.max_minutes,
+                optional_actions=optional_actions.names)
         except BannerFactsUnavailable as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return EXIT_STARTUP_REFUSED
@@ -374,7 +385,8 @@ def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
             enrolment=frozen, supervisor=roles.supervisor, worker=roles.worker,
             reviewer=roles.reviewer, sandbox=roles.sandbox, objective=args.objective,
             window_limit=args.window_limit, live_task_limit=args.live_task_limit,
-            task_ledger=supervisor_task_ledger)                 # D69-LEDGER, plan item 239
+            task_ledger=supervisor_task_ledger,                 # D69-LEDGER, plan item 239
+            optional_actions=optional_actions)                  # D69-TOOLS T1, plan item 269
         ports = LockGuardedPorts(adapter, lock)
         caps = {"max_tokens": args.max_tokens, "max_minutes": args.max_minutes,
                 "tokens_spent": lambda: tokens_spent(roles)}
@@ -430,7 +442,8 @@ def main(argv: list[str] | None = None, *, lock: HarnessLock | None = None,
          register=signal.signal, roles=None, observer=None, stop_events=None,
          dry_run_factory: str | None = None, smoke_factory: str | None = None,
          shadow_factory: str | None = None, expected_engagements=None,
-         supervisor_task_ledger: bool = False) -> int:
+         supervisor_task_ledger: bool = False,
+         optional_actions: OptionalActions = OFF) -> int:
     args = build_parser().parse_args(argv)
     load_dotenv()
     if args.command == "residue":
@@ -439,7 +452,8 @@ def main(argv: list[str] | None = None, *, lock: HarnessLock | None = None,
                 observer=observer, stop_events=stop_events, dry_run_factory=dry_run_factory,
                 smoke_factory=smoke_factory, shadow_factory=shadow_factory,
                 expected_engagements=expected_engagements,
-                supervisor_task_ledger=supervisor_task_ledger)
+                supervisor_task_ledger=supervisor_task_ledger,
+                optional_actions=optional_actions)
 
 
 if __name__ == "__main__":

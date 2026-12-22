@@ -916,10 +916,14 @@ CATALOGUE = [
              edits=(Edit('harness/loop_adapter.py', '''        with engagement_scope(engagement_id) as conn:
             round_snapshot = take_round_snapshot(conn, limit=self._window_limit)
             candidates = candidates_from_registry(conn)
+            if self._optional.names:                    # D69-TOOLS T1, plan item 269
+                candidates = candidates_from_registry(conn, optional=self._optional.names)
 ''', '''        with engagement_scope(getattr(self, "_h7_last", engagement_id)) as conn:
             round_snapshot = take_round_snapshot(conn, limit=self._window_limit)
         with engagement_scope(engagement_id) as conn:
             candidates = candidates_from_registry(conn)
+            if self._optional.names:                    # D69-TOOLS T1, plan item 269
+                candidates = candidates_from_registry(conn, optional=self._optional.names)
         self._h7_last = engagement_id
 '''),),
              prepare=_without_probe,

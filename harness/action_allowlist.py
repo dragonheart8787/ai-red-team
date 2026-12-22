@@ -1,8 +1,14 @@
 """The harness's action allowlist (D69-6, option A').
 
-The harness offers the roles two actions and no others::
+The harness offers the roles two actions and, by default, no others::
 
     network.scan   network.recon
+
+Since D69-TOOLS T1 (plan item 269) there is a second closed constant, :data:`OPTIONAL_ACTIONS`:
+actions a run may be started with, by name, through its registration. The default is none, and with
+none every function here answers as it did before. ``dns.resolve`` is the only one, and it is
+offered for an ``fqdn`` scope object and an ``fqdn`` target only (:data:`OPTIONAL_TARGET_TYPES`).
+The checks learn what a run turned on from the run's own :class:`RefusalCounter`, made with it.
 
 ``ad.collect``, ``code.scan``, ``code.secrets`` and the ``web.*`` actions are outside it.
 The list is a closed constant, not configuration: the first production harness runs the
@@ -38,8 +44,9 @@ record, so none can reach a prompt or a ``result_summary`` through one.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from agents.llm.worker_base import ScopeCandidate
@@ -47,6 +54,12 @@ from agents.llm.worker_base import ScopeCandidate
 #: The closed allowlist. Not configuration, not read from the database, not widened at
 #: run time. D69-6 (A').
 ALLOWED_ACTIONS: tuple[str, ...] = ("network.scan", "network.recon")
+
+#: The closed set a run may turn on besides :data:`ALLOWED_ACTIONS`, each by name (D69-TOOLS T1,
+#: plan item 269). None is on by default. Not configuration either: what a registration may name.
+OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve",)
+#: The scope-object and target types an optional action is offered for; any other is refused.
+OPTIONAL_TARGET_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType({"dns.resolve": ("fqdn",)})
 
 #: Which check refused. The Supervisor side plans tasks; the Worker side proposes actions.
 SIDE_TASK = "task"
@@ -63,6 +76,26 @@ REASON_CIDR_WITHOUT_PREFIX = "cidr_without_prefix"
 REASON_CODES = (*REASON_CODES, REASON_CIDR_WITHOUT_PREFIX)
 REASON_TARGET_NOT_CANONICAL = "target_not_canonical"
 REASON_CODES = (*REASON_CODES, REASON_TARGET_NOT_CANONICAL)
+# D69-TOOLS T1 (plan item 269): an optional action named for a target type it is not offered for.
+REASON_TARGET_TYPE_NOT_ALLOWED = "target_type_not_allowed"
+REASON_CODES = (*REASON_CODES, REASON_TARGET_TYPE_NOT_ALLOWED)
+
+
+def offered_actions(optional: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """:data:`ALLOWED_ACTIONS`, then the optional actions this run turned on. A name outside
+    :data:`OPTIONAL_ACTIONS`, a repeated one, or anything but a tuple is a ``ValueError``."""
+    if not isinstance(optional, tuple):
+        raise ValueError(f"the optional actions are a tuple, not {type(optional).__name__}")
+    for name in optional:
+        if name not in OPTIONAL_ACTIONS:
+            raise ValueError(f"{name!r} is not one of the optional actions {OPTIONAL_ACTIONS}")
+    if len(set(optional)) != len(optional):
+        raise ValueError("an optional action is named twice")
+    return (*ALLOWED_ACTIONS, *optional)
+
+
+def _type_offered(action: str, type_: object) -> bool:
+    return action not in OPTIONAL_TARGET_TYPES or type_ in OPTIONAL_TARGET_TYPES[action]
 
 
 @dataclass(frozen=True)
@@ -80,9 +113,15 @@ class RefusalCounter:
     so a caller can report "this many refusals, of these kinds" without keeping anything a
     model produced. :meth:`record` refuses a reason outside :data:`REASON_CODES`, which is
     what keeps the vocabulary closed rather than merely conventional.
+
+    One counter belongs to one run, and it carries the optional actions that run was started with
+    (``optional``, none by default): the two checks below are given the counter and nothing else of
+    the run, and without a counter they know the two default actions only.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, optional: tuple[str, ...] = ()) -> None:
+        offered_actions(optional)                       # a name outside the closed set raises
+        self.optional = optional
         self._entries: list[tuple[str, str]] = []
 
     def record(self, *, side: str, reason: str) -> None:
@@ -118,16 +157,23 @@ def _refused(counter: RefusalCounter | None, *, side: str, reason: str) -> Actio
     return ActionCheck(allowed=False, reason=reason)
 
 
-def candidates_from_scope_objects(scope_objects: Iterable[Any]) -> tuple[ScopeCandidate, ...]:
+def candidates_from_scope_objects(
+    scope_objects: Iterable[Any], *, optional: tuple[str, ...] = (),
+) -> tuple[ScopeCandidate, ...]:
     """The candidates a role may be offered, from the registry's live scope objects.
 
     Pure: it reads the rows it is given and returns candidates. No database, no clock, no
     model. Each row keeps only the actions on :data:`ALLOWED_ACTIONS`, in the row's own
-    order; a row left with none is left out entirely.
+    order; a row left with none is left out entirely. ``optional`` names the optional actions this
+    run turned on; one is kept only on a row of a type it is offered for.
     """
+    names = offered_actions(optional)
     offered: list[ScopeCandidate] = []
     for scope_object in scope_objects:
         actions = tuple(a for a in tuple(scope_object.allowed_actions) if a in ALLOWED_ACTIONS)
+        if optional:
+            actions = tuple(a for a in tuple(scope_object.allowed_actions)
+                            if a in names and _type_offered(a, scope_object.type))
         if not actions:
             continue
         offered.append(ScopeCandidate(
@@ -139,6 +185,25 @@ def candidates_from_scope_objects(scope_objects: Iterable[Any]) -> tuple[ScopeCa
     return tuple(offered)
 
 
+def _turned_on(action: str, counter: RefusalCounter | None) -> bool:
+    return counter is not None and action in counter.optional
+
+
+def check_target_type(action: Any, target: Any, *, side: str,
+                      counter: RefusalCounter | None = None) -> ActionCheck:
+    """Refuse an optional action named for a target type it is not offered for.
+
+    Run on both sides, right after the action's own check: a scope object of the right type does not
+    keep a model from naming a target of another. Any other action passes; its target is judged
+    where it always was.
+    """
+    identity = target.get("logical_identity") if isinstance(target, Mapping) else None
+    type_ = identity.get("type") if isinstance(identity, Mapping) else None
+    if not _type_offered(action, type_):
+        return _refused(counter, side=side, reason=REASON_TARGET_TYPE_NOT_ALLOWED)
+    return ActionCheck(allowed=True, reason=None)
+
+
 def check_task_action(action: Any, *, counter: RefusalCounter | None = None) -> ActionCheck:
     """Refuse a Supervisor-planned task whose action is outside the allowlist.
 
@@ -147,6 +212,8 @@ def check_task_action(action: Any, *, counter: RefusalCounter | None = None) -> 
     """
     if not isinstance(action, str) or not action:
         return _refused(counter, side=SIDE_TASK, reason=REASON_ACTION_MISSING)
+    if _turned_on(action, counter):
+        return ActionCheck(allowed=True, reason=None)
     if action not in ALLOWED_ACTIONS:
         return _refused(counter, side=SIDE_TASK, reason=REASON_ACTION_NOT_ALLOWED)
     return ActionCheck(allowed=True, reason=None)
@@ -160,6 +227,8 @@ def check_proposal_action(action: Any, *, counter: RefusalCounter | None = None)
     """
     if not isinstance(action, str) or not action:
         return _refused(counter, side=SIDE_PROPOSAL, reason=REASON_ACTION_MISSING)
+    if _turned_on(action, counter):
+        return ActionCheck(allowed=True, reason=None)
     if action not in ALLOWED_ACTIONS:
         return _refused(counter, side=SIDE_PROPOSAL, reason=REASON_ACTION_NOT_ALLOWED)
     return ActionCheck(allowed=True, reason=None)

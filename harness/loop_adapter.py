@@ -32,6 +32,12 @@ this file to). It has no process entry, no lock and no signal handling: those ar
   ``DockerSandbox`` when it is given none, so an adapter without a sandbox is refused when it is
   built. The window size (``window_limit``) is required and has no default.
 
+* **Optional actions** (D69-TOOLS T1, plan item 269: :mod:`harness.optional_actions`, none by
+  default) widen the candidates and the two checks by name. A ``dns.resolve`` proposal goes to
+  ``propose_action`` with the registered nameserver written into its target, over whatever it
+  carried, with the registered allowlist, and in the action's own image
+  (:func:`sandbox_for_action`); every other proposal goes as it did before.
+
 It writes nothing itself: every write goes through ``create_task`` (inside
 :func:`harness.task_source.plan_and_create_tasks`), ``claim_task``, ``propose_action`` and
 ``complete_task``. It holds no SQL of its own except the reads those functions make.
@@ -39,6 +45,7 @@ It writes nothing itself: every write goes through ``create_task`` (inside
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 from dataclasses import dataclass
 
@@ -57,11 +64,14 @@ from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import engagement_scope
 from harness.action_allowlist import RefusalCounter
 from harness.enrolment import EnrolmentReader
+from harness.optional_actions import DNS_RESOLVE, OFF, OptionalActions, problems
 from harness.ports import LiveTask, PlannedTask, PlanResult, WorkResult
 from harness.registry_view import candidates_from_registry
 from harness.round_snapshot import RoundSnapshot, build_state_summary, take_round_snapshot
 from harness.task_ledger import ledger_of
 from harness.task_source import RunTaskLedger, plan_and_create_tasks
+from tool_gateway import registry
+from tool_gateway.sandbox import DockerSandbox
 
 #: The task states in which a task is still the loop's business: not yet finished.
 LIVE_STATUSES = ("queued", "claimed", "running")
@@ -92,6 +102,20 @@ def _positive_int(name: str, value: object) -> int:
     return value
 
 
+def sandbox_for_action(action: str, sandbox: object) -> object:
+    """``sandbox``, running ``action``'s own image when its adapter names one.
+
+    Only a :class:`~tool_gateway.sandbox.DockerSandbox` has an image to choose; it is copied, never
+    changed. A stand-in (a test's, the simulation's) is returned as it is, and so is a
+    ``DockerSandbox`` for an adapter with no ``IMAGE`` (nmap)."""
+    image = getattr(registry.adapter_for(action), "IMAGE", None)
+    if image is None or not isinstance(sandbox, DockerSandbox) or sandbox.image == image:
+        return sandbox
+    chosen = copy.copy(sandbox)
+    chosen.image = image
+    return chosen
+
+
 class LoopAdapter:
     """The ten ports, over the control plane's function API."""
 
@@ -108,6 +132,7 @@ class LoopAdapter:
         live_task_limit: int = LIVE_TASK_LIMIT,
         actor: str = ACTOR,
         task_ledger: bool = False,
+        optional_actions: OptionalActions = OFF,
     ) -> None:
         if sandbox is None:
             raise ValueError("a sandbox is required: propose_action builds a real one when it "
@@ -127,7 +152,11 @@ class LoopAdapter:
             raise ValueError(f"task_ledger is a bool, not {task_ledger!r}")
         self._task_ledger = task_ledger                 # D69-LEDGER, plan item 239
         self._ledger = RunTaskLedger()
-        self._refusals = RefusalCounter()
+        found = problems(optional_actions)              # D69-TOOLS T1, plan item 269
+        if found:
+            raise ValueError("; ".join(found))
+        self._optional = optional_actions
+        self._refusals = RefusalCounter(optional=optional_actions.names)
         self._tasks: dict[str, ProposedTask] = {}
 
     @property
@@ -166,6 +195,8 @@ class LoopAdapter:
         with engagement_scope(engagement_id) as conn:
             round_snapshot = take_round_snapshot(conn, limit=self._window_limit)
             candidates = candidates_from_registry(conn)
+            if self._optional.names:                    # D69-TOOLS T1, plan item 269
+                candidates = candidates_from_registry(conn, optional=self._optional.names)
         return LoopSnapshot(engagement_id=engagement_id, round=round_snapshot,
                             candidates=candidates)
 
@@ -230,10 +261,25 @@ class LoopAdapter:
         if proposal.task_id is not None and proposal.task_id != task_id:
             raise ValueError("the proposal names a task other than the one claimed")
         carried = dataclasses.replace(proposal, task_id=task_id)
+        if proposal.action == DNS_RESOLVE:              # D69-TOOLS T1, plan item 269
+            return self._propose_dns(engagement_id, carried, policy, idempotency_key)
         return propose_action(
             engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
             policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
             sandbox=self._sandbox, idempotency_key=idempotency_key)
+
+    def _propose_dns(self, engagement_id: str, carried: ProposedAction, policy: object,
+                     idempotency_key: str) -> object:
+        """The registration's nameserver and network, never the proposal's, and dnsx's image."""
+        if not self._optional.dns_resolve:
+            raise ValueError("dns.resolve is not turned on for this run")
+        target = {**carried.target, "dns_server": self._optional.dns_server}
+        return propose_action(
+            engagement_id=engagement_id, proposal=dataclasses.replace(carried, target=target),
+            reviewer=self._reviewer, policy=policy, agent_id=self._worker.agent_id,
+            actor=self._actor, sandbox=sandbox_for_action(carried.action, self._sandbox),
+            network_allowlist=list(self._optional.dns_network_allowlist),
+            idempotency_key=idempotency_key)
 
     # -- 10. complete -------------------------------------------------------------------------
 

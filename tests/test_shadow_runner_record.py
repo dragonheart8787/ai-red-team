@@ -39,7 +39,8 @@ HEADER_KEYS = {"line", "format", "started_at", "registered_commit", "head", "reg
                "code_sha256", "digests", "supervisor_warn_about_duplicates", "role_factory",
                "role_classes", "bounds", "once", "auth_guard", "login",
                "claude_cli_version", "dry_run",                          # plan items 148, 150, 164
-               "supervisor_task_ledger"}                                 # D69-LEDGER, plan item 239
+               "supervisor_task_ledger",                                 # D69-LEDGER, plan item 239
+               "optional_actions"}                                       # D69-TOOLS T1, item 269
 
 
 def _registration():

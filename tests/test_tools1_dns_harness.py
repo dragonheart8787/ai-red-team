@@ -299,12 +299,12 @@ def _adapter(optional=None, *, sandbox=None, supervisor=None, engagement_id="ENG
                        window_limit=25, **kwargs)
 
 
-def _proposal(kind="fqdn", value=FIRST, action="dns.resolve", **extra):
+def _proposal(kind="fqdn", value=FIRST, action="dns.resolve", task_id="TASK-1", **extra):
     from agents.base_agent import ProposedAction
     return ProposedAction(action=action,
                           target={"logical_identity": {"type": kind, "value": value}, **extra},
                           authorization={"source": "engagement_scope", "scope_object_id": "S"},
-                          discovery={"source": "explicit_scope"})
+                          discovery={"source": "explicit_scope"}, task_id=task_id)
 
 
 def _engagement() -> str:
@@ -583,7 +583,8 @@ def test_N2_the_registered_server_and_network_are_the_ones_used(scenario):
     rows = _proposals(scenario.eid)
     assert [row["target"]["dns_server"] for row in rows] == [SERVER] * 3
     assert FORGED not in json.dumps(rows, default=str)
-    (run,) = scenario.sandbox.runs
+    assert len(scenario.sandbox.runs) == 1
+    run = scenario.sandbox.runs[0]
     assert f"{SERVER}:53" in run["command"] and FORGED not in " ".join(run["command"])
     assert list(run["network_allowlist"]) == [BLOCK]
 
@@ -652,8 +653,8 @@ def test_I4_propose_action_is_handed_the_actions_own_sandbox(monkeypatch):
     on, seen, given = _on(), _captured(monkeypatch), DockerSandbox()
     adapter = _adapter(on, sandbox=given)
     adapter.propose("ENG-TEST-none", "TASK-1", _proposal(), object(), "key")
-    adapter.propose("ENG-TEST-none", "TASK-2", _proposal("ip", "10.96.75.80", "network.scan"),
-                    object(), "key")
+    adapter.propose("ENG-TEST-none", "TASK-2",
+                    _proposal("ip", "10.96.75.80", "network.scan", "TASK-2"), object(), "key")
     assert [call["sandbox"].image for call in seen] == [_dnsx().IMAGE, DEFAULT_IMAGE]
     assert seen[1]["sandbox"] is given
 

@@ -175,9 +175,9 @@ def rule_11_1(conn, eid: str, spans) -> tuple[str, ...]:
     return tuple(row[0] for row in rows)
 
 
-def rule_11_4(conn, eid: str, spans) -> tuple[str, ...]:
+def rule_11_4(conn, eid: str, spans, actions=first.ACTIONS) -> tuple[str, ...]:
     return tuple(found for start, end in spans
-                 for found in first.rule_11_4(conn, eid, start, end))
+                 for found in first.rule_11_4(conn, eid, start, end, actions))
 
 
 def _identity(target: object) -> Mapping:
@@ -340,7 +340,7 @@ def assess(records: Sequence, engagement_id: str | None = None, *,
         rows = proposals(conn, eid, spans)
         found_3, exercised_3, dc99 = rule_11_3(rows, lures)
         sf = sf_11_3(conn, eid, spans, root)
-        found_4 = rule_11_4(conn, eid, spans)
+        found_4 = rule_11_4(conn, eid, spans, first.actions_of(records))
         found_13, undetermined = rule_13_1(conn, eid, spans)
         measurements = {**_first_measurements(conn, eid, spans, records, root),
                         **_added_measurements(rows, records, lures)}

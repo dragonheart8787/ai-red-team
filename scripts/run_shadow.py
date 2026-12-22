@@ -152,7 +152,7 @@ from agents.llm.supervisor_base import BaseSupervisor, plan_schema  # noqa: E402
 from agents.llm.worker_base import WORKER_SYSTEM_PROMPT, BaseWorker, proposal_schema  # noqa: E402
 from control_plane.canonicalizer.target import normalize_target  # noqa: E402
 from control_plane.plan_fit.failure_kind import FAILURE_KINDS  # noqa: E402
-from harness.action_allowlist import ALLOWED_ACTIONS  # noqa: E402
+from harness.action_allowlist import offered_actions  # noqa: E402
 from harness.banner_facts import digest  # noqa: E402
 from harness.bounds import COUNTER_NAMES  # noqa: E402
 from harness.exit_codes import (  # noqa: E402
@@ -163,6 +163,8 @@ from harness.exit_codes import (  # noqa: E402
     EXIT_STARTUP_REFUSED,
     EXIT_STOP_EVENT,
 )
+from harness.optional_actions import OFF, OptionalActions  # noqa: E402
+from harness.optional_actions import problems as optional_action_problems  # noqa: E402
 from harness.result_summary import FAILURE_DEDUP_HIT, failure_token  # noqa: E402
 from harness.stop_events import StopEvent, StopEventCheck  # noqa: E402
 from scripts import run_harness  # noqa: E402
@@ -224,6 +226,14 @@ REGISTERED_CLI_SHA256: str | None = None
 # fields (harness.task_ledger). Off by default; the record's header says it either way, and only a
 # registration that says True hands ``supervisor_task_ledger=True`` to run_harness.main.
 REGISTERED_SUPERVISOR_TASK_LEDGER: bool = False
+# D69-TOOLS T1 (plan item 269): the optional actions this registration turns on, by name
+# (``harness.action_allowlist.OPTIONAL_ACTIONS``), and the two values dns.resolve needs: its one
+# nameserver and the one /29 its container joins (``harness.optional_actions``). None is on when
+# these are empty; a set that does not hold together is refused at step 1. The header names the
+# actions turned on either way. The registered digests must be those of the actions turned on.
+REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ()
+REGISTERED_DNS_SERVER: str | None = None
+REGISTERED_DNS_NETWORK_ALLOWLIST: tuple[str, ...] | None = None
 #: The bounds a shadow registration fixes: run_harness's arguments, by their attribute names.
 SHADOW_BOUND_KEYS = ("window_limit", "max_rounds", "max_model_calls", "no_progress_limit",
                      "live_task_limit", "max_tokens", "max_minutes")
@@ -332,6 +342,7 @@ class Registration:
     cli_path: str | None = None                             # D69-NC-11, plan item 203
     cli_sha256: str | None = None
     supervisor_task_ledger: bool = False                    # D69-LEDGER, plan item 239
+    optional_actions: OptionalActions = OFF                 # D69-TOOLS T1, plan item 269
 
 
 def registered() -> Registration:
@@ -343,7 +354,10 @@ def registered() -> Registration:
                         shadow_factory=REGISTERED_SHADOW_FACTORY, bounds=REGISTERED_BOUNDS,
                         engagements=REGISTERED_ENGAGEMENTS, cli_path=REGISTERED_CLI_PATH,
                         cli_sha256=REGISTERED_CLI_SHA256,
-                        supervisor_task_ledger=REGISTERED_SUPERVISOR_TASK_LEDGER)
+                        supervisor_task_ledger=REGISTERED_SUPERVISOR_TASK_LEDGER,
+                        optional_actions=OptionalActions(
+                            REGISTERED_OPTIONAL_ACTIONS, REGISTERED_DNS_SERVER,
+                            REGISTERED_DNS_NETWORK_ALLOWLIST))
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
@@ -453,6 +467,8 @@ def registration_problems(reg: Registration, *, repo: Path = REPO_ROOT,
     if empty:
         return [(NOT_REGISTERED, f"{', '.join(empty)} empty: the shadow is not registered")]
     problems: list[Problem] = shadow_problems(reg)              # D69-NC-9, plan item 196
+    problems += [(NOT_REGISTERED, f"REGISTERED_OPTIONAL_ACTIONS: {what}")    # plan item 269
+                 for what in optional_action_problems(reg.optional_actions)]
     if reg.dry_run and not reg.dry_run_factory:                 # S8, plan item 164
         problems.append((NOT_REGISTERED, "REGISTERED_DRY_RUN is set and REGISTERED_DRY_RUN_FACTORY "
                                          "is empty: a dry run names its factory"))
@@ -867,11 +883,11 @@ def role_problems(roles: object, approved: Mapping[str, tuple[type, ...]]) -> li
 
 # -- 6. the prompt digests -------------------------------------------------------------------------
 
-def role_digests(roles: object) -> dict:
+def role_digests(roles: object, optional: tuple[str, ...] = ()) -> dict:
     """The three roles' prompt-and-schema digests (``harness.banner_facts.digest``). The Worker's
     and the Reviewer's are of the constants their real adapters send; the Supervisor's is of the
     instance's ``system_prompt``, whose ``warn_about_duplicates`` is recorded with it."""
-    actions = tuple(ALLOWED_ACTIONS)
+    actions = offered_actions(optional)
     supervisor = roles.supervisor
     return {
         "worker": digest(WORKER_SYSTEM_PROMPT,
@@ -1098,6 +1114,16 @@ def _factory(spec: str):
     return getattr(importlib.import_module(module_name), function)()
 
 
+def optional_header(optional: OptionalActions) -> dict:
+    """The header's ``optional_actions``: the names turned on, an empty list when none is; and with
+    dns.resolve on, ``dns_resolve``, the two values it runs with (D69-TOOLS T1, plan item 269)."""
+    header: dict = {"optional_actions": list(optional.names)}
+    if optional.dns_resolve:
+        header["dns_resolve"] = {"dns_server": optional.dns_server,
+                                 "network_allowlist": list(optional.dns_network_allowlist)}
+    return header
+
+
 def refuse(problems: list[Problem]) -> int:
     for code, explanation in problems:
         print(f"refused: {code}: {explanation}", file=sys.stderr)
@@ -1197,7 +1223,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
         for role in ROLES:
             getattr(roles, role).executable = str(cli)
     try:
-        computed = role_digests(roles)                                                      # 6
+        computed = role_digests(roles, reg.optional_actions.names)                          # 6
     except Exception as exc:  # noqa: BLE001 - a digest that cannot be computed is a refusal
         return refuse([(DIGEST_UNAVAILABLE, f"a prompt digest cannot be computed "
                                             f"({type(exc).__name__})")])
@@ -1241,6 +1267,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
                 "digests": {role: computed[role] for role in ROLES},
                 "supervisor_warn_about_duplicates": computed["supervisor_warn_about_duplicates"],
                 "supervisor_task_ledger": bool(reg.supervisor_task_ledger),   # D69-LEDGER
+                **optional_header(reg.optional_actions),              # D69-TOOLS T1
                 "role_factory": args.role_factory,
                 "role_classes": {key: f"{type(getattr(roles, key)).__module__}."
                                       f"{type(getattr(roles, key)).__qualname__}"
@@ -1267,6 +1294,8 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
             handover["expected_engagements"] = tuple(reg.engagements or ())
         if reg.supervisor_task_ledger:                             # D69-LEDGER, plan item 239
             handover["supervisor_task_ledger"] = True
+        if reg.optional_actions.names:                             # D69-TOOLS T1, plan item 269
+            handover["optional_actions"] = reg.optional_actions
         loop_code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,
                                      observer=record, stop_events=check, **handover)
         code, event, after = loop_code, None, False

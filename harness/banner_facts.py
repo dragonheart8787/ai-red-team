@@ -12,7 +12,8 @@ switches              the effective policy of the **enrolled engagements**
                       disagree, or none is enrolled, there is no single value to print and
                       :class:`BannerFactsUnavailable` is raised -- the run does not start on a
                       banner that could mislead.
-action_set            ``harness.action_allowlist.ALLOWED_ACTIONS``.
+action_set            ``harness.action_allowlist.offered_actions``: ALLOWED_ACTIONS and the
+                      optional actions this run turned on (none by default; plan item 269).
 engagements           the enrolment reader (``harness_enrolment``), in the order the loop visits.
 role_models           ``model`` of the Supervisor, the Worker and the reviewer; ``(not set)`` for a
                       role that names none (a scripted role does not).
@@ -47,7 +48,7 @@ from agents.llm.supervisor_base import plan_schema
 from agents.llm.worker_base import WORKER_SYSTEM_PROMPT, proposal_schema
 from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import database_url, engagement_scope, get_engine
-from harness.action_allowlist import ALLOWED_ACTIONS
+from harness.action_allowlist import offered_actions
 from harness.lock import format_key
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
@@ -114,8 +115,8 @@ def digest(prompt: str, schema: dict) -> str:
     return h.hexdigest()
 
 
-def prompt_digests(supervisor: object) -> dict[str, str]:
-    actions = tuple(ALLOWED_ACTIONS)
+def prompt_digests(supervisor: object, optional: tuple[str, ...] = ()) -> dict[str, str]:
+    actions = offered_actions(optional)
     return {
         "supervisor": digest(supervisor.system_prompt,
                              plan_schema(scope_object_ids=(), actions=actions)),
@@ -140,6 +141,7 @@ def collect_banner_facts(
     no_progress_limit: int,
     max_tokens: int | str,
     max_minutes: int | str,
+    optional_actions: tuple[str, ...] = (),
     load_policy: Callable[[str], object] = load_policy_of,
     migration_head: Callable[[], str] = read_migration_head,
 ) -> dict:
@@ -149,12 +151,12 @@ def collect_banner_facts(
         "database": _database(),
         "migration_head": migration_head(),
         "switches": _switches(engagements, load_policy),
-        "action_set": list(ALLOWED_ACTIONS),
+        "action_set": list(offered_actions(optional_actions)),
         "engagements": engagements,
         "role_models": {"supervisor": _model(supervisor), "worker": _model(worker),
                         "reviewer": _model(reviewer)},
         "cli_version": cli_version(),
-        "prompt_digests": prompt_digests(supervisor),
+        "prompt_digests": prompt_digests(supervisor, optional_actions),
         "window_limit": window_limit,
         "caps": {"max_rounds": max_rounds, "max_model_calls": max_model_calls,
                  "no_progress_limit": no_progress_limit, "max_tokens": max_tokens,

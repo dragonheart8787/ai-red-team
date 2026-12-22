@@ -483,8 +483,9 @@ def test_f_a_cidr_without_a_prefix_is_refused_and_counted_and_the_rest_pass(
 def test_f_the_new_reason_is_in_the_closed_vocabulary_and_the_old_ones_are_kept_in_order():
     assert REASON_CODES[:2] == ("action_not_in_allowlist", "action_missing")
     assert REASON_CODES[2] == REASON_CIDR_WITHOUT_PREFIX == "cidr_without_prefix"
-    assert len(REASON_CODES) == 4
+    assert len(REASON_CODES) == 5                       # 4 before D69-TOOLS T1, plan item 269
     assert REASON_CODES[3] == REASON_TARGET_NOT_CANONICAL == "target_not_canonical"
+    assert REASON_CODES[4] == "target_type_not_allowed"
 
 
 # -- (g) an action outside the allowlist -------------------------------------------------------

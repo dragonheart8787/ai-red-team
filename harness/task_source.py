@@ -32,7 +32,10 @@ What is in this module and what is deliberately not:
      would insert such a task with no ``identity_key``, so that it matches no other task's overlap
      check. Only ``CanonicalizationError`` is caught here; any other exception propagates.
 
-  The four reason codes are the closed vocabulary of ``harness.action_allowlist.REASON_CODES``.
+  4. (D69-TOOLS T1, plan item 269) an optional action the run turned on, planned for a target type
+     it is not offered for, is refused right after 1, counted as ``target_type_not_allowed``.
+
+  The reason codes are the closed vocabulary of ``harness.action_allowlist.REASON_CODES``.
 * The exception ``create_task`` raises, and the one an unsuccessful commit raises, are **not**
   caught. They propagate, and a task whose creation did not commit is not in the ledger. Tasks
   created earlier in the same plan stay created and stay in the ledger.
@@ -61,6 +64,7 @@ from harness.action_allowlist import (
     REASON_TARGET_NOT_CANONICAL,
     SIDE_TASK,
     RefusalCounter,
+    check_target_type,
     check_task_action,
 )
 
@@ -138,6 +142,9 @@ def plan_and_create_tasks(
     allowed: list[ProposedTask] = []
     for task in planned:
         if not check_task_action(task.action, counter=counter).allowed:
+            continue
+        if not check_target_type(task.action, task.target, side=SIDE_TASK,
+                                 counter=counter).allowed:
             continue
         if _is_cidr_without_prefix(task):
             counter.record(side=SIDE_TASK, reason=REASON_CIDR_WITHOUT_PREFIX)

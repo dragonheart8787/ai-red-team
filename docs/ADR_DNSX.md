@@ -42,6 +42,9 @@ console only.
 The derived view carries, per answered name, the record values of a whitelist of fields (`a`,
 `aaaa`, `cname`, `mx`, `ns`, `txt`, `soa` with its scalar fields), at most 32 values of at most
 255 characters each, and two counts the system computes (`record_count`, `unparsable_lines`).
+Since D69-TOOLS T1 (plan item 269) the whole view is at most 16384 characters, as the harness
+writes it into a prompt: values that do not fit are dropped whole and counted in a third system
+field, `dropped_values`.
 Dropped: `raw`, `status_code` (dnsx reports the rcode of the last of its per-type queries, not
 the answer's -- measured), `internal_ips`, `has_internal_ips`, `resolver`, `timestamp`,
 `query-time`. A nameserver that did not answer is a FAILED run (`view_failed`), never "no
@@ -92,6 +95,14 @@ DNS server of the stdlib only; the D49 check shared, with ad.collect unchanged t
 `dns.resolve` exempt from the classification rule; httpx deferred (it cannot verify the egress
 proxy's leaf against the engagement CA: `InsecureSkipVerify` is hard-coded and no CA can be
 loaded).
+
+Added by D69-TOOLS T1 (plan item 269): the harness may offer `dns.resolve`, off by default, turned
+on only by a run's registration. `ALLOWED_ACTIONS` is still unchanged; the action is in a second
+closed set, `OPTIONAL_ACTIONS`, for `fqdn` scope objects and targets only. The nameserver and the
+network (exactly one /29 with the nameserver in it) are registration values that
+`harness/loop_adapter.py` writes into the proposal, never the model's. The control plane does not
+check the allowlist of this action (`ADR_INLINE_DISPATCH_ALLOWLIST.md`): `harness/optional_actions.py`
+checks the values before a run starts, and dispatch refuses a nameserver outside the allowlist.
 
 ## 7. What this document does not do
 
