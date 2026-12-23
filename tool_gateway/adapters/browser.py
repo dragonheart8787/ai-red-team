@@ -218,14 +218,19 @@ def _parse_target(
     """
     if not target:
         raise AdapterError("no target")
-    has_scheme = "://" in target
+    prefix, has_scheme, bare = target.rpartition("://")
+    if has_scheme:
+        if prefix.lower() not in ("http", "https"):
+            raise AdapterError(f"the target must be one host, with or without a scheme: {target!r}")
+        bare = bare.removesuffix("/")
+    # A url's port and path were dropped here without a word, and its userinfo kept (R42, plan
+    # item 272): the host is checked as the http adapters check it, and anything more is refused.
+    bare = _http.single_host(bare)
     constraint_scheme = str(constraints.get("scheme") or "").lower()
     scheme = (
         "https" if str(target).lower().startswith("https:")
         or constraint_scheme == "https" else "http"
     )
-    bare = target.split("://", 1)[1] if has_scheme else target
-    bare = bare.split("/", 1)[0].split(":", 1)[0]
 
     port = int(constraints.get("port") or (443 if scheme == "https" else 80))
     if port == 443 and not has_scheme and not constraint_scheme:

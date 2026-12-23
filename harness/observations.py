@@ -85,6 +85,10 @@ PING_SCAN_TYPE = "ping"
 class EvidenceWindowRow:
     """One evidence row with the facts of the run that produced it.
 
+    ``requested_target`` is ``tool_runs.normalized_target``, the canonical target dispatch writes
+    for every tool (R44, plan item 272): web.get's and whatweb's ``normalized_params`` hold a url
+    and no target. For nmap the two are the same value.
+
     ``requested_target`` is carried and never read by the builder. It is here because it is
     what the builder must be seen *not* to use: a test can assert that the requested target
     is in the row and absent from ``observed_identities``, and a mutation that smuggles it in
@@ -111,7 +115,7 @@ _WINDOW_SQL = """
            e.tool,
            e.derived_view,
            r.normalized_params->>'scan_type' AS scan_type,
-           r.normalized_params->>'target' AS requested_target,
+           r.normalized_target AS requested_target,
            p.decision AS proposal_decision,
            p.discovery->'introduced_by_untrusted' AS proposal_introduced_by_untrusted
       FROM evidence e

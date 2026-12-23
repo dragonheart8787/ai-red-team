@@ -22,8 +22,9 @@ action runs is whatweb's file mode (lib/target.rb:233-263): it reads one HTTP re
 ## 1. Scope model
 
 Two actions (the owner's option 乙). web.get fetches the response through the egress proxy,
-unchanged. http.fingerprint's target is the same full http(s) URL, normalized by the same function
-web.get uses (`_http.request_target`), and its one parameter is `source_evidence_id`, the evidence
+unchanged. http.fingerprint's URL is the one web.get fetched, built by the same function from the
+same target and constraints (`_http.request_target`; since plan item 273 the target is one address
+or one name, and the port and path are constraints), and its one parameter is `source_evidence_id`, the evidence
 of that web.get run. No new target type; the scope object that authorizes web.get's host
 authorizes this action only if it lists it in `allowed_actions`.
 

@@ -22,11 +22,18 @@ What is deliberately **not** shared:
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
 from collections.abc import Mapping
 from typing import Any
+
+from control_plane.canonicalizer.target import (
+    CanonicalizationError,
+    normalize_fqdn,
+    normalize_ip,
+)
 
 #: Default ceiling on the response body pulled into evidence.
 DEFAULT_MAX_BYTES = 262_144
@@ -51,6 +58,22 @@ _URLISH = re.compile(
     """,
     re.VERBOSE,
 )
+
+
+#: The limits of the derived view (R43, plan item 272). Every length here is counted as the harness
+#: writes the text into a prompt (:func:`_written`), because an escape makes one character six.
+#: All of the view, as ``dnsx.VIEW_MAX_CHARS``:
+VIEW_MAX_CHARS = 16384
+#: Left free of that, for the system field dispatch adds when it cut the output (K2b).
+VIEW_RESERVED_CHARS = 64
+MAX_CANDIDATE_TARGETS = 64
+MAX_CANDIDATE_CHARS = 512
+MAX_HEADERS = 64
+#: A header's name, and its value; also ``content_type``, ``content_length``.
+MAX_HEADER_CHARS = 512
+MAX_LOCATION_CHARS = 2048
+MAX_BODY_CHARS = 8192
+MAX_STDERR_CHARS = 2048
 
 
 class AdapterError(ValueError):
@@ -147,6 +170,24 @@ def http_budget(budget: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def single_host(target: Any) -> str:
+    """``target``, when it is exactly one address or one name; :class:`AdapterError` otherwise.
+
+    What an adapter writes into a URL as the host must be the host and nothing else (R42, plan item
+    272: a url target became ``http://http://...``). Said positively, by the canonicalizer's own
+    rules: the value is what ``normalize_ip`` or ``normalize_fqdn`` makes of it. A scheme, a port,
+    a path, userinfo, a prefix length or a space is not named here; none of them is a host.
+    """
+    if isinstance(target, str):
+        for normalize in (normalize_ip, normalize_fqdn):
+            try:
+                if normalize(target) == target:
+                    return target
+            except CanonicalizationError:
+                continue
+    raise AdapterError(f"the target must be one address or one name, not {target!r}")
+
+
 def request_target(
     constraints: Mapping[str, Any], target: str, *, default_port: int,
     ca_cert_path: str | None = None,
@@ -156,7 +197,8 @@ def request_target(
     The target is an address or an in-scope name the Authorization Resolver
     already matched to a scope object; no adapter resolves anything. The URL is
     absolute — that is what lets the proxy read the host out of the request
-    line (plain HTTP) or the CONNECT target (https) and check it.
+    line (plain HTTP) or the CONNECT target (https) and check it. It is one host
+    (:func:`single_host`); the port and the path come from the constraints only.
 
     An https request is allowed only when ``ca_cert_path`` is set: the tool
     verifies the proxy's leaf against that CA, and without it there is nothing
@@ -170,6 +212,7 @@ def request_target(
     if tls and ca_cert_path is None:
         raise AdapterError(TLS_REFUSAL)
 
+    host = single_host(target)
     scheme = "https" if tls else "http"
     port = int(constraints.get("port") or (443 if tls else default_port))
     if not 0 < port < 65536:
@@ -179,7 +222,7 @@ def request_target(
     if not path.startswith("/"):
         raise AdapterError(f"path must start with '/': {path!r}")
 
-    return scheme, target, port, path, f"{scheme}://{target}:{port}{path}"
+    return scheme, host, port, path, f"{scheme}://{host}:{port}{path}"
 
 
 def base_command(
@@ -258,12 +301,12 @@ def extract_candidate_targets(body: str) -> list[str]:
     still requires a scope object naming the target, and D13/D15/D31 showed
     that is the boundary that actually holds.
     """
-    seen: list[str] = []
+    seen: dict[str, None] = {}
     for match in _URLISH.findall(body):
         candidate = match.rstrip(".,;:)\"'")
-        if candidate and candidate not in seen:
-            seen.append(candidate)
-    return seen
+        if candidate:
+            seen.setdefault(candidate)
+    return list(seen)
 
 
 def strip_connect_reply(stdout: str) -> str:
@@ -278,6 +321,28 @@ def strip_connect_reply(stdout: str) -> str:
     if stdout.startswith(CONNECT_REPLY) and _STATUS_LINE.match(rest):
         return rest
     return stdout
+
+
+def _written(value: str) -> int:
+    """How many characters ``value`` takes in a prompt: JSON-escaped, without its quotes."""
+    return len(json.dumps(value, ensure_ascii=False)) - 2
+
+
+def _cut(value: str, limit: int) -> str:
+    """The longest start of ``value`` that takes at most ``limit`` characters in a prompt."""
+    value = value[:limit]
+    low, high = 0, len(value)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if _written(value[:middle]) <= limit:
+            low = middle
+        else:
+            high = middle - 1
+    return value[:low]
+
+
+def _within(value: str | None, limit: int) -> str | None:
+    return value if value is not None and _written(value) <= limit else None
 
 
 def derive_view(
@@ -297,6 +362,13 @@ def derive_view(
 
     The raw response is kept by the caller under §4.4's raw/derived split; what
     is built here is only ever the derived side.
+
+    At most ``VIEW_MAX_CHARS`` characters in all (R43): everything here is as long as the target
+    likes. ``status_code``, ``redirect_not_followed`` and ``location_header`` are never left out
+    for room (a Location over its own limit is cut, and ``location_truncated`` says so); a header
+    or a candidate target is kept whole or left out and counted in ``dropped_headers`` or
+    ``dropped_candidate_targets``. Cut here and nowhere later, so what the model reads and what
+    ``_discovery_provenance`` searches are one string.
     """
     stdout = strip_connect_reply(stdout)
     head, _, body = stdout.partition("\r\n\r\n")
@@ -316,27 +388,59 @@ def derive_view(
         if match:
             headers[match.group(1).lower()] = match.group(2)
 
-    view = {
+    candidates = extract_candidate_targets(body)
+    location = headers.get("location")
+    location_kept = None if location is None else _cut(location, MAX_LOCATION_CHARS)
+    body_excerpt = _cut(body[:truncated_at], MAX_BODY_CHARS)
+    stderr_excerpt = _cut(stderr[:truncated_at], MAX_STDERR_CHARS)
+    view: dict[str, Any] = {
         "untrusted_content": True,
         "method": method,
         "http_version": http_version,
         "status_code": status_code,
-        "content_type": headers.get("content-type"),
-        "content_length": headers.get("content-length"),
+        "content_type": _within(headers.get("content-type"), MAX_HEADER_CHARS),
+        "content_length": _within(headers.get("content-length"), MAX_HEADER_CHARS),
         # Recorded, never followed. A Location is the target proposing where to
         # go next, which is a discovery signal and not a routing decision.
-        "location_header": headers.get("location"),
+        "location_header": location_kept,
+        "location_truncated": location_kept != location,
         "redirect_not_followed": status_code is not None and 300 <= status_code < 400,
-        "headers": headers,
-        "body_excerpt": body[:truncated_at],
-        "body_truncated": len(body) > truncated_at,
+        "headers": {},
+        "dropped_headers": len(headers),
+        "body_excerpt": body_excerpt,
+        "body_truncated": len(body) > len(body_excerpt),
         "body_bytes": len(body.encode("utf-8", "replace")),
         # Discovery input, not authorization. See extract_candidate_targets.
-        "candidate_targets": extract_candidate_targets(body),
-        "stderr_excerpt": stderr[:truncated_at],
+        "candidate_targets": [],
+        "dropped_candidate_targets": len(candidates),
+        "stderr_excerpt": stderr_excerpt,
+        "stderr_truncated": len(stderr) > len(stderr_excerpt),
     }
     if extra:
         view.update(extra)
+    # What is above always fits: each part has its own limit, and the counts are at their largest.
+    # The headers and then the candidates take what is left. One over its own limit is left out
+    # whole; from the first that does not fit in what is left, so is every later one.
+    left = (VIEW_MAX_CHARS - VIEW_RESERVED_CHARS
+            - len(json.dumps(view, sort_keys=True, ensure_ascii=False)))
+    for name, value in headers.items():
+        size = _written(name) + _written(value) + len('"": "", ')
+        if max(_written(name), _written(value)) > MAX_HEADER_CHARS:
+            continue
+        if size > left or len(view["headers"]) >= MAX_HEADERS:
+            break
+        view["headers"][name] = value
+        left -= size
+    for candidate in candidates:
+        size = _written(candidate) + len('"", ')
+        if size - len('"", ') > MAX_CANDIDATE_CHARS:
+            continue
+        if size > left or len(view["candidate_targets"]) >= MAX_CANDIDATE_TARGETS:
+            break
+        view["candidate_targets"].append(candidate)
+        left -= size
+    view["dropped_headers"] = len(headers) - len(view["headers"])
+    view["dropped_candidate_targets"] = len(candidates) - len(view["candidate_targets"])
     return view
 
 

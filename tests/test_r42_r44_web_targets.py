@@ -229,7 +229,7 @@ def _propose(engagement_id, proposal, sandbox, allowlist=(CIDR,)):
     return propose_action(
         engagement_id=engagement_id, proposal=proposal, reviewer=_SpyReviewer(), policy=_policy(),
         agent_id="worker-1", sandbox=sandbox, network_allowlist=list(allowlist), proxy_url=PROXY,
-        budget=Budget(max_duration_seconds=60))
+        budget=Budget(max_duration_seconds=60, max_targets=256))
 
 
 def _response(body: str = f"see {IP}", *headers: str, status: str = "200 OK") -> str:
@@ -260,10 +260,18 @@ def _provenance(rows, type_, value):
 def test_H6_a_url_target_is_refused_before_a_run(scope, engagement_id, registry):
     url = f"http://{IP}:{PORT}/x"
     scope_id = _scope(engagement_id, registry, scope, url if scope == "url" else CIDR)
+    registry.metadata(
+        asset_id=f"ASSET-{uuid.uuid4().hex[:10]}", identity_type="url", identity_value=url,
+        authority="AUTHORITATIVE", source="customer_declared", resource_class=["web_content"],
+        data_class=["network_service"])
     outcome = _propose(engagement_id, _proposal(engagement_id, scope_id, "web.get", url,
                                                 type_="url"), _Exploding())
-    assert (outcome.decision, outcome.run_id, outcome.failure) == (
-        "ALLOW", None, "unbuildable_plan"), outcome
+    # The block's row says ALLOW and unbuildable_plan for both. For the cidr scope that was wrong:
+    # the policy allows a url target only under a scope object of that same url (plan item 273).
+    expected = (("ALLOW", None, "unbuildable_plan") if scope == "url" else ("DENY", None, None))
+    assert (outcome.decision, outcome.run_id, outcome.failure) == expected, outcome
+    if scope == "cidr":
+        assert "target_out_of_scope" in outcome.deny_reasons, outcome
     assert _window(engagement_id) == ()
 
 
@@ -376,8 +384,8 @@ def test_V8_a_name_left_out_is_seen_by_neither_the_model_nor_step_3():
                             proposal_introduced_by_untrusted=False)
     observation = observation_from_evidence(row)
     prompt = BaseWorker().build_prompt(
-        task=ProposedTask(action="web.get", goal="g", scope_object_id="S"), candidates=(),
-        observations=(observation,))
+        task=ProposedTask(action="web.get", goal="g", scope_object_id="S", target={}),
+        candidates=(), observations=(observation,))
     assert names[0] in observation.content and names[0] in prompt
     assert names[-1] not in observation.content and names[-1] not in prompt
     assert _provenance([row], "fqdn", names[0])["introduced_by_untrusted"] is True
