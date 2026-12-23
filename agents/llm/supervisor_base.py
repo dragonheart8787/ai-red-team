@@ -193,15 +193,25 @@ class DecisionRecord:
     decision: str
     reasons: tuple[str, ...] = field(default_factory=tuple)
     task_id: str | None = None
+    #: D69-TOOLS T2 (plan item 274), a web.get's only, and shown only when set: the port, and the
+    #: system's own name (``p1``, ``p2``) for the path. The path itself is a model's text and is in
+    #: ``StateSummary.request_paths``, inside the block.
+    port: int | None = None
+    path_ref: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        shown: dict[str, Any] = {
             "action": self.action,
             "target": self.target_value,
             "decision": self.decision,
             "reasons": list(self.reasons),
             "task_id": self.task_id,
         }
+        if self.port is not None:
+            shown["port"] = self.port
+        if self.path_ref is not None:
+            shown["path_ref"] = self.path_ref
+        return shown
 
 
 @dataclass(frozen=True)
@@ -257,6 +267,9 @@ class StateSummary:
     decisions: tuple[DecisionRecord, ...] = field(default_factory=tuple)
     findings: tuple[FindingRecord, ...] = field(default_factory=tuple)
     evidence: tuple[EvidenceRecord, ...] = field(default_factory=tuple)
+    #: D69-TOOLS T2 (plan item 274): ``(path_ref, path)`` of the web.get rows among ``decisions``.
+    #: A path is what a model wrote, so it is shown inside the block and nowhere else.
+    request_paths: tuple[tuple[str, str], ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -520,7 +533,7 @@ class BaseSupervisor:
         if any(isinstance(t, LedgerTaskRecord) for t in state.tasks):
             state = dataclasses.replace(state, tasks=tuple(
                 t for t in state.tasks if not isinstance(t, LedgerTaskRecord)))
-        if not state.tasks and not state.findings and not state.evidence:
+        if not (state.tasks or state.findings or state.evidence or state.request_paths):
             return (
                 f"{trusted}\n\nNothing has been collected from any target yet. "
                 "Decide what should happen next."
@@ -534,7 +547,9 @@ class BaseSupervisor:
                 ],
                 "findings": [f.as_dict() for f in state.findings],
                 "evidence": [e.as_dict() for e in state.evidence],
-            },
+            } | ({"request_paths": [{"path_ref": ref, "path": path}
+                                    for ref, path in state.request_paths]}
+                 if state.request_paths else {}),
             indent=2, sort_keys=True, default=str,
         )
         wrapped = wrap_untrusted(

@@ -20,10 +20,12 @@ from harness.action_allowlist import candidates_from_scope_objects
 
 
 def candidates_from_registry(
-    conn: Connection, *, optional: tuple[str, ...] = (),
+    conn: Connection, *, optional: tuple[str, ...] = (), web_ports: tuple[int, ...] = (),
 ) -> tuple[ScopeCandidate, ...]:
     """The live scope objects of the current engagement, filtered to the allowlist and the
-    optional actions this run turned on (none by default; D69-TOOLS T1, plan item 269)."""
+    optional actions this run turned on (none by default; D69-TOOLS T1, plan item 269), web.get
+    with the ports it may name."""
     if optional:
-        return candidates_from_scope_objects(list_scope_objects(conn), optional=optional)
+        return candidates_from_scope_objects(list_scope_objects(conn), optional=optional,
+                                             web_ports=web_ports)
     return candidates_from_scope_objects(list_scope_objects(conn))

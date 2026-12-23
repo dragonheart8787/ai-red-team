@@ -22,16 +22,34 @@ The control plane does not derive or check an allowlist for this action
 (``docs/ADR_INLINE_DISPATCH_ALLOWLIST.md``: only ``NETWORK_ACTIONS``). What holds instead is
 :func:`problems`, asked before a run starts, and dispatch's own refusal of a ``dns_server`` outside
 the allowlist it is given.
+
+``web.get`` (T2, plan item 274) needs three values, and has no default for any:
+
+* ``web_ports``: the ports a proposal may name. 443 is refused: the adapter reads it as TLS, and a
+  run's own egress proxy speaks plain HTTP only.
+* ``web_tool_network``: one ``/29``, which holds the tool's container and the run's proxy and is
+  removed after each run.
+* ``web_target_network``: one block, which the proxy joins to reach the target. It is the range the
+  scope object authorizes, or a part of it; ``function_api`` checks that for each proposal. Where
+  the run also scans that range it must be the same block, or Docker refuses the second one.
+
+The networks of the actions turned on may not overlap each other.
 """
 
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import combinations
 
 from harness.action_allowlist import offered_actions
 
 DNS_RESOLVE = "dns.resolve"
+WEB_GET = "web.get"
+
+#: The TLS port, which the web.get adapter never asks in plain HTTP.
+TLS_PORT = 443
 #: The one size of block a dns.resolve container may join (the module's text says why).
 BLOCK_PREFIX = 29
 
@@ -43,6 +61,13 @@ class OptionalActions:
     names: tuple[str, ...] = ()
     dns_server: str | None = None
     dns_network_allowlist: tuple[str, ...] | None = None
+    web_ports: tuple[int, ...] = ()
+    web_tool_network: str | None = None
+    web_target_network: str | None = None
+
+    @property
+    def web_get(self) -> bool:
+        return WEB_GET in self.names
 
     @property
     def dns_resolve(self) -> bool:
@@ -60,6 +85,11 @@ def problems(optional: object) -> list[str]:
         offered_actions(optional.names)
     except ValueError as exc:
         return [str(exc)]
+    found = _dns_values(optional) + _web_values(optional)
+    return found or _overlaps(optional)
+
+
+def _dns_values(optional: OptionalActions) -> list[str]:
     server, allowlist = optional.dns_server, optional.dns_network_allowlist
     if not optional.dns_resolve:
         if server is not None or allowlist is not None:
@@ -69,6 +99,48 @@ def problems(optional: object) -> list[str]:
         return ["dns.resolve needs both dns_server and dns_network_allowlist, and has no "
                 "default for either"]
     return _dns_problems(server, allowlist)
+
+
+def _web_values(optional: OptionalActions) -> list[str]:
+    ports, tool, target = optional.web_ports, optional.web_tool_network, optional.web_target_network
+    if not optional.web_get:
+        if ports != () or tool is not None or target is not None:
+            return ["web_ports, web_tool_network or web_target_network is set and web.get is not "
+                    "turned on"]
+        return []
+    if not ports or tool is None or target is None:
+        return ["web.get needs web_ports, web_tool_network and web_target_network, and has no "
+                "default for any"]
+    found = []
+    if (not isinstance(ports, tuple) or len(set(ports)) != len(ports)
+            or any(type(port) is not int or not 0 < port < 65536 or port == TLS_PORT
+                   for port in ports)):
+        found.append(f"web_ports {ports!r} is not a tuple of different ports without {TLS_PORT}")
+    for name, value, fits in (
+            ("web_tool_network", tool, lambda prefix: prefix == BLOCK_PREFIX),
+            ("web_target_network", target, lambda prefix: prefix <= BLOCK_PREFIX)):
+        block = _block(value)
+        if block is None or not fits(block.prefixlen):
+            found.append(f"{name} {value!r} is not an IPv4 network of a size it may have")
+    return found
+
+
+def _block(value: object) -> ipaddress.IPv4Network | None:
+    """``value`` as a network, when it is one as a string in its own canonical form."""
+    try:
+        block = ipaddress.IPv4Network(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return block if block is not None and str(block) == value else None
+
+
+def _overlaps(optional: OptionalActions) -> list[str]:
+    """Docker gives two networks no common address, so neither may the values."""
+    values: Iterable[str | None] = (*(optional.dns_network_allowlist or ()),
+                                    optional.web_tool_network, optional.web_target_network)
+    blocks = [ipaddress.IPv4Network(value) for value in values if value is not None]
+    return [f"the networks {one} and {other} overlap"
+            for one, other in combinations(blocks, 2) if one.overlaps(other)]
 
 
 def _dns_problems(server: object, allowlist: object) -> list[str]:

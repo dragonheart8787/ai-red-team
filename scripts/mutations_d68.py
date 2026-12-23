@@ -261,7 +261,6 @@ CATALOGUE = [
              targets=("test_the_schema_allows_one_field_which_is_an_enum_of_the_three_values",)),
 ]
 
-GOALFIT = "control_plane/plan_fit/goal_fit.py"
 WIRING = ("tests/test_plan_fit_goal_fit.py",)
 S5POLICY = ("tests/test_plan_fit_policy.py", "tests/test_plan_fit_goal_fit.py")
 

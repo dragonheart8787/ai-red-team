@@ -51,6 +51,7 @@ from control_plane.orchestrator.git_fetch import (
     fetch_repo,
     parse_repo_scope_value,
 )
+from control_plane.orchestrator.run_proxy import RunProxy, proxied_plan
 from control_plane.state.db import engagement_scope
 from control_plane.vault import vault
 from tool_gateway import registry
@@ -450,6 +451,8 @@ class _Started:
     capability_id: str
     fresh_for_seconds: int
     ruleset_version: str | None = None
+    #: The capability as the first stage re-read it: what a run's own proxy is granted from.
+    capability: Any = None
 
 
 def _fresh_capability(conn: Connection, engagement_id: str, capability):
@@ -683,6 +686,7 @@ def _scan_start(
     proxy_url: str | None = None,
     ca_cert_pem: str | None = None,
     proxy_cert_spki: str | None = None,
+    run_proxy: RunProxy | None = None,
 ) -> DispatchOutcome:
     """The first stage of one scan: everything up to a committed ``running`` run row (D60).
 
@@ -699,6 +703,10 @@ def _scan_start(
     D34). It is **required** for an adapter that declares ``REQUIRES_PROXY``:
     a web request with no proxy is not a degraded run, it is an unchecked one,
     so it is refused here rather than executed directly.
+
+    ``run_proxy`` (D69-TOOLS T2, plan item 274) says the run is to have a proxy of its own,
+    started by ``dispatch_scan`` once this stage has committed. The plan is built here without an
+    address, which nothing recorded in the run row depends on.
 
     ``ca_cert_pem`` is the per-engagement CA the proxy terminates TLS with
     (D35). When present the tool trusts the proxy's leaf (mounted at
@@ -736,7 +744,7 @@ def _scan_start(
         _set_state(conn, proposal_id, FAILED)
         return DispatchOutcome(False, None, FAILED, reason=UNKNOWN_ACTION)
 
-    if registry.requires_proxy(capability.action) and not proxy_url:
+    if registry.requires_proxy(capability.action) and not proxy_url and run_proxy is None:
         # Refused, not downgraded to a direct request. The tool container has
         # no route to the target anyway (§8.3's two-network topology), so this
         # would fail at the socket a moment later and read as an unreachable
@@ -893,12 +901,14 @@ def _scan_start(
         engagement_id=engagement_id, actor=actor, event_type="tool_run.started",
         subject_type="tool_run", subject_id=run_id,
         payload={"tool": adapter.TOOL, "target": target, "command": list(plan.command),
-                 "network_allowlist": allowlist, "capability_id": capability.capability_id},
+                 "network_allowlist": allowlist, "capability_id": capability.capability_id,
+                 # the command that runs, with the proxy's address, is egress_proxy.started's
+                 **({"egress_proxy": "of_this_run"} if run_proxy is not None else {})},
     )
     return _Started(
         run_id=run_id, adapter=adapter, plan=plan, tool_version=tool_version,
         target=target, allowlist=list(allowlist), capability_id=capability.capability_id,
-        fresh_for_seconds=fresh_for_seconds,
+        fresh_for_seconds=fresh_for_seconds, capability=capability,
     )
 
 
@@ -916,6 +926,7 @@ def dispatch_scan(
     proxy_url: str | None = None,
     ca_cert_pem: str | None = None,
     proxy_cert_spki: str | None = None,
+    run_proxy: RunProxy | None = None,
 ) -> DispatchOutcome:
     """Run one scan: three stages, each committed on its own (D58-5, D60).
 
@@ -942,7 +953,7 @@ def dispatch_scan(
             capability=capability, target=target, actor=actor, sandbox=sandbox,
             network_allowlist=network_allowlist, execution_context=execution_context,
             fresh_for_seconds=fresh_for_seconds, proxy_url=proxy_url,
-            ca_cert_pem=ca_cert_pem, proxy_cert_spki=proxy_cert_spki,
+            ca_cert_pem=ca_cert_pem, proxy_cert_spki=proxy_cert_spki, run_proxy=run_proxy,
         ),
     )
     if isinstance(started, DispatchOutcome):
@@ -954,9 +965,9 @@ def dispatch_scan(
     sandbox = sandbox or (
         DockerSandbox(image=adapter_image) if adapter_image else DockerSandbox()
     )
-    plan = started.plan
-    ran = _execute(
-        lambda: sandbox.run(
+
+    def run(plan):
+        return sandbox.run(
             command=plan.command, network_allowlist=started.allowlist,
             max_duration_seconds=plan.max_duration_seconds, run_id=started.run_id,
             # web.post feeds its body here rather than through argv, so the
@@ -975,7 +986,21 @@ def dispatch_scan(
             # How much of each stream is kept (K2b1).
             stdout_cap_bytes=started.adapter.STDOUT_CAP_BYTES,
             stderr_cap_bytes=started.adapter.STDERR_CAP_BYTES,
-        ),
+        )
+
+    def run_behind_its_own_proxy():
+        capability = started.capability
+        with proxied_plan(
+            sandbox, run_proxy, capability=capability, adapter=started.adapter,
+            plan=started.plan, target=started.target, engagement_id=engagement_id, actor=actor,
+            run_id=started.run_id,
+            build_kwargs={"constraints": capability.constraints,
+                          "budget": capability.budget.as_dict()},
+        ) as plan:
+            return run(plan)
+
+    ran = _execute(
+        (lambda: run(started.plan)) if run_proxy is None else run_behind_its_own_proxy,
         engagement_id=engagement_id, proposal_id=proposal_id, actor=actor,
         run_id=started.run_id,
     )

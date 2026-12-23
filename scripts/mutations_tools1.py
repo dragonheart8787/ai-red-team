@@ -89,9 +89,13 @@ CATALOGUE = [
     one("M11", "the header says that nothing is turned on", (S7,), RUN_SHADOW,
         '    header: dict = {"optional_actions": list(optional.names)}\n',
         '    header: dict = {"optional_actions": []}\n', targets=(S7 + "[on]",)),
-    one("M12", "a target of any type passes", (T1, T2, T3), ALLOWLIST,
-        "    return action not in OPTIONAL_TARGET_TYPES or type_ in OPTIONAL_TARGET_TYPES[action]\n",
-        "    return True\n"),
+    # two edits since T2 (plan item 275): the scope object's type has a table of its own
+    Mutation("TOOLS1-M12", "a target of any type passes",
+             tuple(f"{TABLE}::{name}" for name in (T1, T2, T3)), targets=(T1, T2, T3), edits=(
+                 Edit(ALLOWLIST, "    return action not in OPTIONAL_TARGET_TYPES or type_ in OPTIONAL_TARGET_TYPES[action]\n",
+                      "    return True\n"),
+                 Edit(ALLOWLIST, "    return action not in OPTIONAL_SCOPE_TYPES or type_ in OPTIONAL_SCOPE_TYPES[action]\n",
+                      "    return True\n"))),
     one("M13", "the registered network is not passed on", (N2, E1), LOOP_ADAPTER,
         "            network_allowlist=list(self._optional.dns_network_allowlist),\n", ""),
     one("M14", "the reading does not look at the header", (R2, R3), READING,
@@ -101,8 +105,10 @@ CATALOGUE = [
         "    found = optional_action_problems(optional_actions)\n",
         "    found = []\n"),
     one("M16", "a counter made with nothing turned on carries dns.resolve", (T4,), ALLOWLIST,
-        "    def __init__(self, *, optional: tuple[str, ...] = ()) -> None:\n",
-        "    def __init__(self, *, optional: tuple[str, ...] = OPTIONAL_ACTIONS) -> None:\n"),
+        "    def __init__(self, *, optional: tuple[str, ...] = (), "
+        "web_ports: tuple[int, ...] = ()) -> None:\n",
+        "    def __init__(self, *, optional: tuple[str, ...] = OPTIONAL_ACTIONS, "
+        "web_ports: tuple[int, ...] = ()) -> None:\n"),
 ]
 
 if __name__ == "__main__":

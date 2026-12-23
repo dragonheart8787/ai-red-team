@@ -92,6 +92,7 @@ from control_plane.orchestrator.dispatch import (
     dispatch_fingerprint,
     dispatch_scan,
 )
+from control_plane.orchestrator.run_proxy import RunProxy
 from control_plane.plan_fit import class_store as plan_classes
 from control_plane.plan_fit import goal_fit as plan_goal
 from control_plane.plan_fit import relation as plan_relation
@@ -100,10 +101,10 @@ from control_plane.policy.merge import EffectivePolicy
 from control_plane.provenance import graph
 from control_plane.registry.scope_registry import get_scope_object, list_scope_objects
 from control_plane.scheduler import vocab
-from control_plane.scheduler.allowlist import derive_network_allowlist
+from control_plane.scheduler.allowlist import derive_block, derive_network_allowlist
 from control_plane.state.db import engagement_scope, get_engine
 from tool_gateway.adapters._http import AdapterError
-from tool_gateway.registry import adapter_for, side_effect_floor
+from tool_gateway.registry import adapter_for, requires_proxy, side_effect_floor
 
 logger = logging.getLogger("cyberorch.api")
 
@@ -320,6 +321,7 @@ def _dispatch_for_action(
     proxy_url: str | None,
     ca_cert_pem: str | None,
     proxy_cert_spki: str | None,
+    run_proxy: RunProxy | None = None,
 ):
     """Route to the dispatch function this issued capability's action needs.
 
@@ -377,7 +379,7 @@ def _dispatch_for_action(
         "network_allowlist": list(network_allowlist) if network_allowlist else None,
         "execution_context": execution_context,
         "proxy_url": proxy_url, "ca_cert_pem": ca_cert_pem,
-        "proxy_cert_spki": proxy_cert_spki,
+        "proxy_cert_spki": proxy_cert_spki, "run_proxy": run_proxy,
     }
     # Each dispatch function accepts a different subset (dispatch_collection
     # takes no proxy_*; dispatch_code_scan takes no network_allowlist either)
@@ -510,6 +512,8 @@ class _Run:
     # the ``approved`` stage that ``propose_action`` leaves alone (D61).
     jit: _JitIssue | None = None
     revalidated: bool = False
+    # D69-TOOLS T2 (plan item 274): the networks of a proxy the run is to have of its own.
+    egress_proxy: RunProxy | None = None
 
 
 #: Returned by a stage that lost the race for its own transition: someone else (a retry, a
@@ -537,6 +541,7 @@ def propose_action(
     credential_id: str | None = None,
     idempotency_key: str | None = None,
     plan_fit_validator=None,
+    egress_proxy: RunProxy | None = None,
 ) -> ActionOutcome:
     """Canonicalize, resolve, review, decide, and only then act -- in stages that each commit.
 
@@ -580,7 +585,19 @@ def propose_action(
     inputs for web.* actions (§8.3, D34/D35/D36). They are threaded straight to
     the Tool Gateway, which hands each adapter only the ones its ``build_plan``
     declares; a non-web action ignores them.
+
+    ``egress_proxy`` (D69-TOOLS T2, plan item 274) asks for a proxy of the run's own instead: only
+    the two networks are named here, and dispatch starts it from the issued capability once the run
+    row is committed, and removes it. It stands in the place of ``proxy_url`` and of
+    ``network_allowlist``; given beside either, or for an action that uses no proxy, it is a
+    ``ValueError``. ``dispatch_approved`` does not take it, so an approved web.get still ends at
+    ``egress_proxy_required``.
     """
+    if egress_proxy is not None:
+        if proxy_url is not None or network_allowlist is not None:
+            raise ValueError("egress_proxy is given beside proxy_url or network_allowlist")
+        if not requires_proxy(proposal.action):
+            raise ValueError(f"{proposal.action!r} does not use an egress proxy")
     proposal_id = f"PROP-{uuid.uuid4().hex[:10]}"
 
     # --- 1. Target Canonicalizer -------------------------------------------
@@ -628,6 +645,7 @@ def propose_action(
         requested_budget=budget or Budget(max_duration_seconds=120),
         proxy_url=proxy_url, ca_cert_pem=ca_cert_pem, proxy_cert_spki=proxy_cert_spki,
         credential_id=credential_id, plan_fit_validator=plan_fit_validator,
+        egress_proxy=egress_proxy,
     )
 
     # --- Stage 0: the proposal row, committed -------------------------------
@@ -1117,7 +1135,9 @@ def _dispatch(run: _Run, proposal_id: str) -> ActionOutcome:
             reasons=(refusal,),
             payload={"action": capability.action, "capability_id": capability.capability_id,
                      "network_allowlist": list(run.network_allowlist or []),
-                     "derived_allowlist": list(network_allowlist or [])},
+                     "derived_allowlist": list(network_allowlist or []),
+                     **({"target_network": run.egress_proxy.target_network}
+                        if run.egress_proxy is not None else {})},
         )
         return ActionOutcome(
             decision=ALLOW, capability_id=capability.capability_id, failure=refusal,
@@ -1129,7 +1149,7 @@ def _dispatch(run: _Run, proposal_id: str) -> ActionOutcome:
         target=run.target.logical_identity.value, actor=run.actor, sandbox=run.sandbox,
         network_allowlist=network_allowlist, execution_context=run.execution_context,
         proxy_url=run.proxy_url, ca_cert_pem=run.ca_cert_pem,
-        proxy_cert_spki=run.proxy_cert_spki,
+        proxy_cert_spki=run.proxy_cert_spki, run_proxy=run.egress_proxy,
     )
     _record_provenance(run, proposal_id)
     return ActionOutcome(
@@ -1151,8 +1171,12 @@ def _network_allowlist(
     started. R-b: a caller's allowlist is used only when every entry is a CIDR inside the derived
     block and an ip target lies in one of them; with none, the derived one is used. The second value
     returned with a refusal is the derived allowlist, for the audit record.
+
+    A run with a proxy of its own (D69-TOOLS T2, plan item 274) joins the proxy's tool-side network
+    and nothing else; what is checked is the *target-side* one, by the same rules:
+    :func:`_target_network_refusal`.
     """
-    if capability.action not in vocab.NETWORK_ACTIONS:
+    if run.egress_proxy is None and capability.action not in vocab.NETWORK_ACTIONS:
         return run.network_allowlist, None
     identity = run.target.logical_identity
     with engagement_scope(run.engagement_id) as conn:
@@ -1162,6 +1186,9 @@ def _network_allowlist(
         scope = get_scope_object(conn, scope_object_id) if scope_object_id else None
     if scope is None:
         return None, vocab.AUTHORIZED_SCOPE_MISSING
+    if run.egress_proxy is not None:
+        refusal = _target_network_refusal(run.egress_proxy.target_network, scope, identity)
+        return [run.egress_proxy.tool_network], refusal
     derived = derive_network_allowlist(
         action=capability.action, scope_type=scope.type, scope_value=scope.value,
         target_type=identity.type, target_value=str(identity.value))
@@ -1174,6 +1201,22 @@ def _network_allowlist(
     if refusal is not None:
         return list(derived.allowlist), refusal
     return run.network_allowlist, None
+
+
+def _target_network_refusal(network: str, scope, identity) -> str | None:
+    """Why the proxy may not join ``network`` to reach this target, or ``None``.
+
+    The authorizing scope object must give a range at all (``derive_block``: an IPv4 cidr large
+    enough), ``network`` must lie inside it and hold the target, and the target must be an address
+    a container can have in both: the reserved addresses of a part are not those of the whole.
+    """
+    target = {"target_type": identity.type, "target_value": str(identity.value)}
+    derived = derive_block(scope_type=scope.type, scope_value=scope.value, **target)
+    if derived.skip is not None:
+        return derived.skip
+    return (caller_allowlist_refusal([network], derived.allowlist, identity.type,
+                                     str(identity.value))
+            or derive_block(scope_type="cidr", scope_value=network, **target).skip)
 
 
 def caller_allowlist_refusal(

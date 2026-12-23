@@ -116,6 +116,13 @@ The three new reasons, and `authorized_scope_missing`, are added to
   here. In the harness it is a registration value checked before the run starts
   (`harness/optional_actions.py`, D69-TOOLS T1, plan item 269); dispatch refuses a `dns_server`
   outside the allowlist it is given.
+- **`web.get` with an egress proxy of the run's own** (`propose_action(egress_proxy=)`, D69-TOOLS T2,
+  plan items 274-275) is checked, unlike a `web.*` call with a caller's `proxy_url`: the tool joins
+  the proxy's tool-side network only, and the network the proxy reaches the target on must lie in
+  the block this ADR derives from the authorizing scope object and hold the target
+  (`function_api._target_network_refusal`, `scheduler/allowlist.derive_block`). The reasons are the
+  ones above. `dispatch_approved` takes no such proxy, so an approved `web.get` is not run: it ends
+  at `egress_proxy_required`, in the outcome, the audit log and the stage.
 - **Code actions** (`code.scan`, `code.secrets`) join no network; they are outside the rules.
 - **A direct caller of `dispatch_scan`** does not pass through `_dispatch` and is not checked by
   R-a to R-c; only R-d's backstop applies to it.

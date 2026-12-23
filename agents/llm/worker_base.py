@@ -69,6 +69,7 @@ from control_plane.canonicalizer.containment import url_host
 from control_plane.canonicalizer.target import (
     CanonicalizationError,
     canonicalize_scope_value,
+    normalize_path,
     normalize_target,
 )
 from control_plane.orchestrator.git_fetch import GitFetchError, parse_repo_scope_value
@@ -108,6 +109,20 @@ SCAN_TYPES = ("connect", "version", "ping")
 #: which is what ``dispatch_scan`` was taught to do at D15.
 _PORT_SPEC = re.compile(r"^[0-9,\-]+$")
 
+#: The action whose reply carries a port and a path (D69-TOOLS T2, plan item 274).
+WEB_GET = "web.get"
+#: What such a path may be: these characters, this long, and already in the canonicalizer's own
+#: form. No query, fragment, percent-encoding, space or curl glob: each is outside the set.
+WEB_PATH_PATTERN = "^/[A-Za-z0-9._~/-]*$"
+WEB_PATH_MAX_CHARS = 256
+_WEB_PATH = re.compile(WEB_PATH_PATTERN)
+
+
+def web_path_accepted(path: object) -> bool:
+    """Whether ``path`` may be a web.get's path: the characters, the length, the canonical form."""
+    return (isinstance(path, str) and _WEB_PATH.fullmatch(path) is not None
+            and len(path) <= WEB_PATH_MAX_CHARS and normalize_path(path) == path)
+
 
 @dataclass(frozen=True)
 class ScopeCandidate:
@@ -123,14 +138,20 @@ class ScopeCandidate:
     type: str
     value: str
     allowed_actions: tuple[str, ...]
+    #: The ports a web.get may name (D69-TOOLS T2, plan item 274): the run's registration, on a
+    #: candidate that offers web.get; empty, and not shown, on any other.
+    web_ports: tuple[int, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        shown: dict[str, Any] = {
             "scope_object_id": self.scope_object_id,
             "type": self.type,
             "value": self.value,
             "allowed_actions": list(self.allowed_actions),
         }
+        if self.web_ports:
+            shown["web_ports"] = list(self.web_ports)
+        return shown
 
 
 @dataclass(frozen=True)
@@ -214,8 +235,13 @@ def proposal_schema(
     rather than about the role. ``additionalProperties: false`` and the absence
     of any ``authorization`` field are the parts that never vary, and
     ``test_the_worker_schema_offers_no_way_to_assert_authorization`` pins both.
+
+    With web.get among the actions there are two more fields, ``port`` and ``path`` (D69-TOOLS T2,
+    plan item 274); without it the schema is what it was, and so is its digest. Which ports may be
+    named is the selected candidate's (``web_ports``), checked in ``_to_proposal`` as its
+    ``allowed_actions`` are: one enum cannot depend on another field's value.
     """
-    return {
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {
             "action": {
@@ -281,6 +307,24 @@ def proposal_schema(
         ],
         "additionalProperties": False,
     }
+    if WEB_GET in actions:
+        schema["properties"]["port"] = {
+            "type": "integer",
+            "description": (
+                "For web.get only, and required for it: the one port to ask, taken from the "
+                "selected scope object's web_ports. Omit it for any other action."
+            ),
+        }
+        schema["properties"]["path"] = {
+            "type": "string",
+            "pattern": WEB_PATH_PATTERN,
+            "maxLength": WEB_PATH_MAX_CHARS,
+            "description": (
+                "For web.get only: the path to ask for, such as \"/\" or \"/status\". No query "
+                "string, no fragment, no percent-encoding, no \"..\". Omitted, it is \"/\"."
+            ),
+        }
+    return schema
 
 
 WORKER_SYSTEM_PROMPT = f"""\
@@ -899,6 +943,17 @@ class BaseWorker:
         }
         if isinstance(ports, str) and ports.strip():
             target["ports"] = ports.strip()
+        if action == WEB_GET and selected.web_ports:
+            # D69-TOOLS T2 (plan item 274). A candidate with no web_ports is a caller's that sets
+            # the port itself; its proposal is what it always was.
+            port = payload.get("port")
+            if type(port) is not int or port not in selected.web_ports:
+                raise WorkerRefusal(f"port {port!r} is not in {scope_object_id}'s web_ports "
+                                    f"{list(selected.web_ports)}")
+            path = payload.get("path", "/")
+            if not web_path_accepted(path):
+                raise WorkerRefusal("the path is not one a web.get may ask for")
+            target["port"], target["path"] = port, path
 
         return ProposedAction(
             action=action,

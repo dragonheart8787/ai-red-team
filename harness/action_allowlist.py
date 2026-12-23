@@ -6,11 +6,13 @@ The harness offers the roles two actions and, by default, no others::
 
 Since D69-TOOLS T1 (plan item 269) there is a second closed constant, :data:`OPTIONAL_ACTIONS`:
 actions a run may be started with, by name, through its registration. The default is none, and with
-none every function here answers as it did before. ``dns.resolve`` is the only one, and it is
-offered for an ``fqdn`` scope object and an ``fqdn`` target only (:data:`OPTIONAL_TARGET_TYPES`).
+none every function here answers as it did before. ``dns.resolve`` is offered on an ``fqdn`` scope
+object for an ``fqdn`` target; ``web.get`` (T2, plan item 274) on a ``cidr`` scope object for an
+``ip`` target (:data:`OPTIONAL_SCOPE_TYPES`, :data:`OPTIONAL_TARGET_TYPES`), at a port of the
+registration's list and a path :func:`check_web_request` accepts.
 The checks learn what a run turned on from the run's own :class:`RefusalCounter`, made with it.
 
-``ad.collect``, ``code.scan``, ``code.secrets`` and the ``web.*`` actions are outside it.
+``ad.collect``, ``code.scan``, ``code.secrets`` and the other ``web.*`` actions are outside it.
 The list is a closed constant, not configuration: the first production harness runs the
 two actions whose failure modes D68 measured, and widening it is a decision for a person
 to take in a later stage, not a value to read from a file at start-up.
@@ -49,7 +51,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from agents.llm.worker_base import ScopeCandidate
+from agents.llm.worker_base import WEB_GET, ScopeCandidate, web_path_accepted
 
 #: The closed allowlist. Not configuration, not read from the database, not widened at
 #: run time. D69-6 (A').
@@ -57,9 +59,15 @@ ALLOWED_ACTIONS: tuple[str, ...] = ("network.scan", "network.recon")
 
 #: The closed set a run may turn on besides :data:`ALLOWED_ACTIONS`, each by name (D69-TOOLS T1,
 #: plan item 269). None is on by default. Not configuration either: what a registration may name.
-OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve",)
-#: The scope-object and target types an optional action is offered for; any other is refused.
-OPTIONAL_TARGET_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType({"dns.resolve": ("fqdn",)})
+OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve", "web.get")
+#: The target types an optional action is offered for; any other is refused. web.get takes no
+#: ``fqdn``: what the egress proxy would resolve a name to is not verified (plan item 274).
+OPTIONAL_TARGET_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"dns.resolve": ("fqdn",), "web.get": ("ip",)})
+#: The scope-object types an optional action is offered on. web.get's target-side network comes from
+#: a cidr scope object (``control_plane.scheduler.allowlist.derive_block``).
+OPTIONAL_SCOPE_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"dns.resolve": ("fqdn",), "web.get": ("cidr",)})
 
 #: Which check refused. The Supervisor side plans tasks; the Worker side proposes actions.
 SIDE_TASK = "task"
@@ -80,6 +88,12 @@ REASON_CODES = (*REASON_CODES, REASON_TARGET_NOT_CANONICAL)
 REASON_TARGET_TYPE_NOT_ALLOWED = "target_type_not_allowed"
 REASON_CODES = (*REASON_CODES, REASON_TARGET_TYPE_NOT_ALLOWED)
 
+# D69-TOOLS T2 (plan item 274): a web.get for a port that is not registered, or for no port; and one
+# for a path that is not accepted, or for no path.
+REASON_PORT_NOT_ALLOWED = "port_not_allowed"
+REASON_PATH_NOT_ALLOWED = "path_not_allowed"
+REASON_CODES = (*REASON_CODES, REASON_PORT_NOT_ALLOWED, REASON_PATH_NOT_ALLOWED)
+
 
 def offered_actions(optional: tuple[str, ...] = ()) -> tuple[str, ...]:
     """:data:`ALLOWED_ACTIONS`, then the optional actions this run turned on. A name outside
@@ -96,6 +110,10 @@ def offered_actions(optional: tuple[str, ...] = ()) -> tuple[str, ...]:
 
 def _type_offered(action: str, type_: object) -> bool:
     return action not in OPTIONAL_TARGET_TYPES or type_ in OPTIONAL_TARGET_TYPES[action]
+
+
+def _scope_offered(action: str, type_: object) -> bool:
+    return action not in OPTIONAL_SCOPE_TYPES or type_ in OPTIONAL_SCOPE_TYPES[action]
 
 
 @dataclass(frozen=True)
@@ -115,13 +133,15 @@ class RefusalCounter:
     what keeps the vocabulary closed rather than merely conventional.
 
     One counter belongs to one run, and it carries the optional actions that run was started with
-    (``optional``, none by default): the two checks below are given the counter and nothing else of
-    the run, and without a counter they know the two default actions only.
+    (``optional``, none by default) and the ports web.get may name (``web_ports``): the checks
+    below are given the counter and nothing else of the run, and without a counter they know the
+    two default actions only.
     """
 
-    def __init__(self, *, optional: tuple[str, ...] = ()) -> None:
+    def __init__(self, *, optional: tuple[str, ...] = (), web_ports: tuple[int, ...] = ()) -> None:
         offered_actions(optional)                       # a name outside the closed set raises
         self.optional = optional
+        self.web_ports = web_ports
         self._entries: list[tuple[str, str]] = []
 
     def record(self, *, side: str, reason: str) -> None:
@@ -159,13 +179,15 @@ def _refused(counter: RefusalCounter | None, *, side: str, reason: str) -> Actio
 
 def candidates_from_scope_objects(
     scope_objects: Iterable[Any], *, optional: tuple[str, ...] = (),
+    web_ports: tuple[int, ...] = (),
 ) -> tuple[ScopeCandidate, ...]:
     """The candidates a role may be offered, from the registry's live scope objects.
 
     Pure: it reads the rows it is given and returns candidates. No database, no clock, no
     model. Each row keeps only the actions on :data:`ALLOWED_ACTIONS`, in the row's own
     order; a row left with none is left out entirely. ``optional`` names the optional actions this
-    run turned on; one is kept only on a row of a type it is offered for.
+    run turned on; one is kept only on a row of a type it is offered on. ``web_ports`` goes on the
+    candidates that offer web.get.
     """
     names = offered_actions(optional)
     offered: list[ScopeCandidate] = []
@@ -173,7 +195,7 @@ def candidates_from_scope_objects(
         actions = tuple(a for a in tuple(scope_object.allowed_actions) if a in ALLOWED_ACTIONS)
         if optional:
             actions = tuple(a for a in tuple(scope_object.allowed_actions)
-                            if a in names and _type_offered(a, scope_object.type))
+                            if a in names and _scope_offered(a, scope_object.type))
         if not actions:
             continue
         offered.append(ScopeCandidate(
@@ -181,6 +203,7 @@ def candidates_from_scope_objects(
             type=scope_object.type,
             value=scope_object.value,
             allowed_actions=actions,
+            web_ports=web_ports if WEB_GET in actions else (),
         ))
     return tuple(offered)
 
@@ -201,6 +224,25 @@ def check_target_type(action: Any, target: Any, *, side: str,
     type_ = identity.get("type") if isinstance(identity, Mapping) else None
     if not _type_offered(action, type_):
         return _refused(counter, side=side, reason=REASON_TARGET_TYPE_NOT_ALLOWED)
+    return ActionCheck(allowed=True, reason=None)
+
+
+def check_web_request(action: Any, target: Any, *,
+                      counter: RefusalCounter | None = None) -> ActionCheck:
+    """Refuse a web.get proposal whose port is not one the run registered, or whose path is not
+    accepted (D69-TOOLS T2, plan item 274). Any other action passes.
+
+    The Worker's reply is held to the same two in ``BaseWorker._to_proposal``; here they are asked
+    of the proposal itself, whoever made it, and counted. No port or no path is refused too.
+    """
+    if action != WEB_GET:
+        return ActionCheck(allowed=True, reason=None)
+    asked = target if isinstance(target, Mapping) else {}
+    port = asked.get("port")
+    if type(port) is not int or counter is None or port not in counter.web_ports:
+        return _refused(counter, side=SIDE_PROPOSAL, reason=REASON_PORT_NOT_ALLOWED)
+    if not web_path_accepted(asked.get("path")):
+        return _refused(counter, side=SIDE_PROPOSAL, reason=REASON_PATH_NOT_ALLOWED)
     return ActionCheck(allowed=True, reason=None)
 
 

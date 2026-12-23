@@ -234,6 +234,11 @@ REGISTERED_SUPERVISOR_TASK_LEDGER: bool = False
 REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ()
 REGISTERED_DNS_SERVER: str | None = None
 REGISTERED_DNS_NETWORK_ALLOWLIST: tuple[str, ...] | None = None
+# D69-TOOLS T2 (plan item 274): the three values web.get needs: the ports it may ask, the /29 its
+# container and its run's egress proxy share, and the network the proxy reaches the targets on.
+REGISTERED_WEB_PORTS: tuple[int, ...] = ()
+REGISTERED_WEB_TOOL_NETWORK: str | None = None
+REGISTERED_WEB_TARGET_NETWORK: str | None = None
 #: The bounds a shadow registration fixes: run_harness's arguments, by their attribute names.
 SHADOW_BOUND_KEYS = ("window_limit", "max_rounds", "max_model_calls", "no_progress_limit",
                      "live_task_limit", "max_tokens", "max_minutes")
@@ -357,7 +362,8 @@ def registered() -> Registration:
                         supervisor_task_ledger=REGISTERED_SUPERVISOR_TASK_LEDGER,
                         optional_actions=OptionalActions(
                             REGISTERED_OPTIONAL_ACTIONS, REGISTERED_DNS_SERVER,
-                            REGISTERED_DNS_NETWORK_ALLOWLIST))
+                            REGISTERED_DNS_NETWORK_ALLOWLIST, REGISTERED_WEB_PORTS,
+                            REGISTERED_WEB_TOOL_NETWORK, REGISTERED_WEB_TARGET_NETWORK))
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
@@ -1116,11 +1122,16 @@ def _factory(spec: str):
 
 def optional_header(optional: OptionalActions) -> dict:
     """The header's ``optional_actions``: the names turned on, an empty list when none is; and with
-    dns.resolve on, ``dns_resolve``, the two values it runs with (D69-TOOLS T1, plan item 269)."""
+    dns.resolve on, ``dns_resolve``, the two values it runs with (D69-TOOLS T1, plan item 269);
+    with web.get on, ``web_get``, its three (T2, plan item 274)."""
     header: dict = {"optional_actions": list(optional.names)}
     if optional.dns_resolve:
         header["dns_resolve"] = {"dns_server": optional.dns_server,
                                  "network_allowlist": list(optional.dns_network_allowlist)}
+    if optional.web_get:
+        header["web_get"] = {"ports": list(optional.web_ports),
+                             "tool_network": optional.web_tool_network,
+                             "target_network": optional.web_target_network}
     return header
 
 

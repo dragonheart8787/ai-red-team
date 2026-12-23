@@ -754,7 +754,7 @@ class DockerSandbox:
         try:
             client.images.get(PROXY_IMAGE)
         except ImageNotFound as exc:
-            raise SandboxUnavailable(
+            raise ImageNotPresent(
                 f"image {PROXY_IMAGE!r} is not present. Build it with "
                 "tool_gateway/images/build_egress_proxy_image.sh"
             ) from exc
@@ -911,6 +911,35 @@ class DockerSandbox:
         # The leaf key file is short-lived by design; do not leave it on the
         # host after the proxy that used it is gone.
         _unlink_all(endpoint.secret_files)
+
+    def remove_run_proxy(self, run_id: str) -> bool:
+        """Remove every egress proxy labelled with ``run_id``; whether none is left (plan item 274).
+
+        By label and not by endpoint, so that a proxy whose start failed half-way is found too. The
+        answer is what Docker lists afterwards: a removal that failed, and a daemon that does not
+        answer, are both ``False``.
+        """
+        labels = {"label": ["cyberorch.egress_proxy", f"cyberorch.run_id={run_id}"]}
+        try:
+            containers = self.client().containers
+            for container in containers.list(all=True, filters=labels, ignore_removed=True):
+                try:
+                    container.remove(force=True)
+                except (DockerException, NotFound):
+                    pass                                        # the listing below is the answer
+            return not containers.list(all=True, filters=labels, ignore_removed=True)
+        except (SandboxUnavailable, DockerException, _RequestsConnectionError):
+            return False
+
+    def network_absent(self, allowlist: Sequence[str]) -> bool:
+        """Whether Docker says there is no network for this allowlist; no answer is ``False``."""
+        try:
+            self.client().networks.get(self.network_name(validate_allowlist(allowlist)))
+        except NotFound:
+            return True
+        except (SandboxUnavailable, DockerException, _RequestsConnectionError):
+            return False
+        return False
 
     def probe_egress(
         self, *, target: str, port: int, network_allowlist: Sequence[str],

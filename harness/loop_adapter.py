@@ -60,11 +60,12 @@ from control_plane.api.function_api import (
 )
 from control_plane.canonicalizer.target import CanonicalizationError, normalize_target
 from control_plane.orchestrator.engagement import get_engagement
+from control_plane.orchestrator.run_proxy import RunProxy
 from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import engagement_scope
 from harness.action_allowlist import RefusalCounter
 from harness.enrolment import EnrolmentReader
-from harness.optional_actions import DNS_RESOLVE, OFF, OptionalActions, problems
+from harness.optional_actions import DNS_RESOLVE, OFF, WEB_GET, OptionalActions, problems
 from harness.ports import LiveTask, PlannedTask, PlanResult, WorkResult
 from harness.registry_view import candidates_from_registry
 from harness.round_snapshot import RoundSnapshot, build_state_summary, take_round_snapshot
@@ -156,7 +157,8 @@ class LoopAdapter:
         if found:
             raise ValueError("; ".join(found))
         self._optional = optional_actions
-        self._refusals = RefusalCounter(optional=optional_actions.names)
+        self._refusals = RefusalCounter(optional=optional_actions.names,
+                                        web_ports=optional_actions.web_ports)
         self._tasks: dict[str, ProposedTask] = {}
 
     @property
@@ -196,7 +198,8 @@ class LoopAdapter:
             round_snapshot = take_round_snapshot(conn, limit=self._window_limit)
             candidates = candidates_from_registry(conn)
             if self._optional.names:                    # D69-TOOLS T1, plan item 269
-                candidates = candidates_from_registry(conn, optional=self._optional.names)
+                candidates = candidates_from_registry(conn, optional=self._optional.names,
+                                                      web_ports=self._optional.web_ports)
         return LoopSnapshot(engagement_id=engagement_id, round=round_snapshot,
                             candidates=candidates)
 
@@ -209,7 +212,8 @@ class LoopAdapter:
         if self._task_ledger:                           # D69-LEDGER, plan item 239
             system_fields = ledger_of(engagement_id)
             state = dataclasses.replace(state, tasks=system_fields.tasks,
-                                        decisions=system_fields.decisions)
+                                        decisions=system_fields.decisions,
+                                        request_paths=system_fields.request_paths)
         outcome = plan_and_create_tasks(
             supervisor=self._supervisor, state=state, candidates=snap.candidates,
             engagement_id=engagement_id, created_by=self._supervisor.agent_id,
@@ -263,6 +267,8 @@ class LoopAdapter:
         carried = dataclasses.replace(proposal, task_id=task_id)
         if proposal.action == DNS_RESOLVE:              # D69-TOOLS T1, plan item 269
             return self._propose_dns(engagement_id, carried, policy, idempotency_key)
+        if proposal.action == WEB_GET:                  # D69-TOOLS T2, plan item 274
+            return self._propose_web(engagement_id, carried, policy, idempotency_key)
         return propose_action(
             engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
             policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
@@ -279,6 +285,20 @@ class LoopAdapter:
             reviewer=self._reviewer, policy=policy, agent_id=self._worker.agent_id,
             actor=self._actor, sandbox=sandbox_for_action(carried.action, self._sandbox),
             network_allowlist=list(self._optional.dns_network_allowlist),
+            idempotency_key=idempotency_key)
+
+    def _propose_web(self, engagement_id: str, carried: ProposedAction, policy: object,
+                     idempotency_key: str) -> object:
+        """The registration's two networks for a proxy of the run's own; the port and the path are
+        the proposal's, checked by ``decide_after_work`` before this is reached."""
+        if not self._optional.web_get:
+            raise ValueError("web.get is not turned on for this run")
+        return propose_action(
+            engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
+            policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
+            sandbox=sandbox_for_action(carried.action, self._sandbox),
+            egress_proxy=RunProxy(tool_network=self._optional.web_tool_network,
+                                  target_network=self._optional.web_target_network),
             idempotency_key=idempotency_key)
 
     # -- 10. complete -------------------------------------------------------------------------

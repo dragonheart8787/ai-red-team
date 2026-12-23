@@ -961,7 +961,6 @@ ORDER_TESTS = ("tests/test_reconciler_order.py", "tests/test_reconciler_structur
                "tests/test_reconciler_service.py", "tests/test_reconciler_emit.py")
 ACT_DOCKER_PY = "control_plane/reconciler/act_docker.py"
 ACT_FILES_PY = "control_plane/reconciler/act_files.py"
-EMIT_PY = "control_plane/reconciler/emit.py"
 LOGGER_PY = "control_plane/audit/logger.py"
 QUERY_PY = "control_plane/audit/query.py"
 SERVICE_PY2 = "control_plane/reconciler/service.py"
@@ -1231,7 +1230,6 @@ CONFLICT_OBSERVE_TESTS = ("tests/test_reconciler_conflict_observe.py",)
 RESIDUE_TESTS = ("tests/test_residue_check.py",)
 RACE_TESTS = ("tests/test_reconciler_races.py",)
 PLAN_PY2 = "control_plane/reconciler/plan.py"
-FILES_PY = "control_plane/reconciler/act_files.py"
 RESIDUE_PY = "tests/residue.py"
 HELPERS_PY = "tests/helpers.py"
 _UNDO_CODES = ("UPDATE tool_runs SET refusal_code = NULL WHERE refusal_code IS NOT NULL AND "
@@ -1779,7 +1777,6 @@ CATALOGUE += [
 
 MUTCHECK_PY = "scripts/mutation_check.py"
 HYGIENE_PY = "tests/db_hygiene.py"
-RESIDUE_PY = "tests/residue.py"
 MUTATION_SAFETY_TESTS = ("tests/test_mutation_safety.py",)
 
 CATALOGUE += [

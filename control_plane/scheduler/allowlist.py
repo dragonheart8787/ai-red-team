@@ -42,7 +42,18 @@ def derive_network_allowlist(
         return Derived()                       # code scans join no network
     if action not in vocab.NETWORK_ACTIONS:
         return Derived(skip=vocab.ACTION_NOT_SUPPORTED)
+    return derive_block(scope_type=scope_type, scope_value=scope_value,
+                        target_type=target_type, target_value=target_value)
 
+
+def derive_block(
+    *, scope_type: str, scope_value: str, target_type: str, target_value: str,
+) -> Derived:
+    """The block of an authorizing scope object that a target's network may be, or the skip reason.
+
+    The rules above for a network action; also what the target-side network of a run behind the
+    egress proxy is held to (``function_api._network_allowlist``, plan item 274), so there is one
+    reading of "which range does this scope object allow"."""
     if scope_type == "ip":
         # One address cannot hold a scanner and a target. Widening it to a block would grant more
         # than was authorized (design note, D-9), so it is not run: a single-IP authorization needs

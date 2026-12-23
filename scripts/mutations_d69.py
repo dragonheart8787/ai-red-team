@@ -917,13 +917,15 @@ CATALOGUE = [
             round_snapshot = take_round_snapshot(conn, limit=self._window_limit)
             candidates = candidates_from_registry(conn)
             if self._optional.names:                    # D69-TOOLS T1, plan item 269
-                candidates = candidates_from_registry(conn, optional=self._optional.names)
+                candidates = candidates_from_registry(conn, optional=self._optional.names,
+                                                      web_ports=self._optional.web_ports)
 ''', '''        with engagement_scope(getattr(self, "_h7_last", engagement_id)) as conn:
             round_snapshot = take_round_snapshot(conn, limit=self._window_limit)
         with engagement_scope(engagement_id) as conn:
             candidates = candidates_from_registry(conn)
             if self._optional.names:                    # D69-TOOLS T1, plan item 269
-                candidates = candidates_from_registry(conn, optional=self._optional.names)
+                candidates = candidates_from_registry(conn, optional=self._optional.names,
+                                                      web_ports=self._optional.web_ports)
         self._h7_last = engagement_id
 '''),),
              prepare=_without_probe,
@@ -1759,7 +1761,7 @@ CATALOGUE = [
     # NC2-1 to NC2-6 were named by the review layer's task; NC2-7 and NC2-8 were added by the implementer.
     Mutation('D69-NC2-1', "no derivation: the dispatch keeps the caller's allowlist or [target] [review layer's task, item 162]",
              NC2_TESTS,
-             edits=(Edit(NC2_API, """    if capability.action not in vocab.NETWORK_ACTIONS:
+             edits=(Edit(NC2_API, """    if run.egress_proxy is None and capability.action not in vocab.NETWORK_ACTIONS:
         return run.network_allowlist, None
 """, """    if True:
         return run.network_allowlist, None
@@ -1943,8 +1945,8 @@ CATALOGUE = [
              targets=('test_S2_the_ledgers_result_summary_is_only_inside_the_block',)),
     Mutation('D69-NC4-6', "tasks with no finding and no evidence give the Supervisor no block [review layer's task, item 171]",
              NC4_TESTS,
-             edits=(Edit(NC4_SUPERVISOR, r'''        if not state.tasks and not state.findings and not state.evidence:
-''', r'''        if not state.findings and not state.evidence:
+             edits=(Edit(NC4_SUPERVISOR, r'''        if not (state.tasks or state.findings or state.evidence or state.request_paths):
+''', r'''        if not (state.findings or state.evidence or state.request_paths):
 '''),),
              prepare=_without_probe,
              targets=('test_S4_tasks_with_nothing_collected_still_put_the_goal_inside_a_block',)),

@@ -378,8 +378,10 @@ def test_S1_the_sets_are_closed_and_every_default_is_off():
     from harness.loop_adapter import LoopAdapter
     from scripts import run_harness, run_shadow
     assert allowlist.ALLOWED_ACTIONS == TWO
-    assert allowlist.OPTIONAL_ACTIONS == DNS
-    assert dict(allowlist.OPTIONAL_TARGET_TYPES) == {"dns.resolve": ("fqdn",)}
+    # The block's S1 row says "OPTIONAL_ACTIONS == DNS": superseded by plan item 274 (T2 adds
+    # web.get, and its table's S1 is the lock on the whole set); not a wrong expectation of T1's.
+    assert allowlist.OPTIONAL_ACTIONS == (*DNS, "web.get")
+    assert allowlist.OPTIONAL_TARGET_TYPES["dns.resolve"] == ("fqdn",)
     assert allowlist.offered_actions() == TWO
     assert optional.OFF == optional.OptionalActions() == optional.OptionalActions((), None, None)
     for function in (LoopAdapter, run_harness.main):
@@ -569,8 +571,10 @@ def test_T4_off_the_action_is_not_in_the_allowlist():
     assert counter.optional == ()
     assert _allowlist().check_task_action("dns.resolve", counter=counter).allowed is False
     assert _allowlist().check_task_action("dns.resolve").allowed is False
+    # The block's T4 row names web.get as the unknown one: superseded by plan item 274 (T2).
+    assert _allowlist().RefusalCounter(optional=("web.get",)).optional == ("web.get",)
     with pytest.raises(ValueError):
-        _allowlist().RefusalCounter(optional=("web.get",))
+        _allowlist().RefusalCounter(optional=("http.fingerprint",))
 
 
 # -- N: the nameserver and the network ------------------------------------------------------------

@@ -558,7 +558,7 @@ def test_S6_the_header_the_banner_and_the_adapter_carry_what_is_turned_on(
     assert built == [optional]
     if switch == "on":
         assert header["optional_actions"] == ["web.get"] and "dns_resolve" not in header
-        assert header["web_get"] == {"ports": [PORT], "tool_network": TOOL_NET,
+        assert header.get("web_get") == {"ports": [PORT], "tool_network": TOOL_NET,
                                      "target_network": SCOPE}
         assert banner["facts"]["action_set"] == [*TWO, "web.get"]
     else:
@@ -859,8 +859,9 @@ def test_C3_what_was_not_removed_is_audited_and_the_result_kept(lab_engagement, 
     outcome = lab_engagement.propose(_Stand(left=left))
     assert outcome.evidence_id and outcome.failure is None
     assert [run["status"] for run in lab_engagement.runs()] == ["succeeded"]
-    (row,) = _audit(lab_engagement.eid, "egress_proxy.cleanup_failed")
-    assert list(row["reasons"]) == reasons and row["subject_id"] == outcome.run_id
+    rows = _audit(lab_engagement.eid, "egress_proxy.cleanup_failed")
+    assert [(list(row["reasons"]), row["subject_id"]) for row in rows] == [
+        (reasons, outcome.run_id)]
 
 
 def test_C4_a_clean_run_leaves_nothing_and_the_target_side_alone(lab_engagement):
@@ -1206,8 +1207,16 @@ def lab_target():
         yield name
     finally:
         _docker("rm", "-f", name, check=False)
-        box.remove_network([SCOPE])
-        box.remove_network([TOOL_NET])
+        _sweep(box)
+
+
+def _sweep(box) -> None:
+    """Remove this file's two networks and whatever proxy a failed cell left on them."""
+    network = box.network_name([TOOL_NET])
+    for left in _docker("ps", "-aq", "--filter", f"network={network}").stdout.split():
+        _docker("rm", "-f", left, check=False)
+    box.remove_network([SCOPE])
+    box.remove_network([TOOL_NET])
 
 
 def _log(name) -> str:
@@ -1269,7 +1278,4 @@ def test_X2_a_proxy_is_found_by_its_run_and_only_its_own():
         box.remove_network([TOOL_NET])
         assert box.network_absent([TOOL_NET]) is True
     finally:
-        for run_id in (broken, other):
-            box.remove_run_proxy(run_id)
-        box.remove_network([TOOL_NET])
-        box.remove_network([SCOPE])
+        _sweep(box)
