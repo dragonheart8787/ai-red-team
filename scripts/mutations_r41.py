@@ -48,10 +48,12 @@ CATALOGUE = [
                          "    proxy.record(AccessRecord(\n"
                          "        method=method, url=url, host=host, port=port,\n"
                          "        decision=\"ALLOW\", status=status,\n"
+                         "        stripped_headers=len(resp_headers) - len(passed_on),\n"
                          "    ))\n", ""),),
              targets=(P7,)),
     Mutation("R41-M3", "the CONNECT reply is not stripped", cells(W1, W2, W3, W6, W7),
-             edits=(Edit(HTTP, "    stdout = strip_connect_reply(stdout)\n", ""),),
+             edits=(Edit(HTTP, "    stdout = \"\" if answered is not None else strip_connect_reply(stdout)\n",
+                         "    stdout = \"\" if answered is not None else stdout\n"),),
              # W1 and W6 go red too, but on a KeyError (headers has no "server" at all), not on an
              # assertion: they are read as "other", so the targets are W2, W3 and W7 (plan item 264).
              targets=(W2, W3, W7)),

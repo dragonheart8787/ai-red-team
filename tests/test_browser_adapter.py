@@ -149,7 +149,7 @@ class _FakePage:
                 raise RuntimeError("navigation aborted: context closed")
             if self._handler:
                 self._handler(object())
-        return type("R", (), {"status": 200})()
+        return type("R", (), {"status": 200, "headers": {}})()
 
     def content(self):
         return "<html>ok</html>"

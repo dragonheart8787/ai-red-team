@@ -32,6 +32,7 @@ gaining web.post's profile.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -315,6 +316,20 @@ def build_plan(
     )
 
 
+def _proxy_answer(parsed: Any) -> str | None:
+    said = parsed.get("proxy_refusal") if isinstance(parsed, dict) else None
+    return None if said is None else _http.proxy_answer_code(str(said))
+
+
+def scan_incomplete_reason(stdout: str, stderr: str) -> str | None:
+    """The egress proxy answered the navigation, not the target (R47, plan item 276). Sub-resources
+    the proxy refused are not asked about: that is the boundary at work, and the page was read."""
+    try:
+        return _proxy_answer(json.loads(stdout or "{}"))
+    except json.JSONDecodeError:
+        return None
+
+
 def derive_view(
     stdout: str, stderr: str, *, truncated_at: int = VIEW_EXCERPT_CHARS,
 ) -> dict[str, Any]:
@@ -324,8 +339,6 @@ def derive_view(
     content (the rendered DOM is entirely target-controlled) and reuses the same
     boundary every other tool's evidence passes through.
     """
-    import json
-
     parsed: dict[str, Any]
     try:
         parsed = json.loads(stdout or "{}")
@@ -339,7 +352,9 @@ def derive_view(
     content = parsed.get("content_excerpt") or ""
     if not isinstance(content, str):
         content = ""
+    answered = _proxy_answer(parsed)
     return {
+        **({_http.PROXY_ANSWER_KEY: answered} if answered is not None else {}),
         "untrusted_content": True,
         "action": ACTION,
         "refused": bool(parsed.get("refused", False)),

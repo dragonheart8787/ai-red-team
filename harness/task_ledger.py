@@ -19,6 +19,10 @@ executed (``not_executed:<reason>``, from ``stage_detail``, one of :data:`NOT_EX
 in order of appearance, the same path the same name). The path is a model's text, so it is handed
 on apart (``request_paths``) and shown only inside the untrusted block.
 
+R47 (plan item 276) adds why a run that was executed got no answer of the target's: the egress proxy
+answered (``executed:egress_proxy_<reason>``, from the evidence's own field, one of the adapters'
+closed ``PROXY_ANSWERS`` or ``other``).
+
 The read is read-only by the database's own rule: its first statement makes the transaction
 read-only. More than :data:`LEDGER_LIMIT` such tasks is :class:`TaskLedgerNotReadable`: a ledger
 cut short could hide work that was done. It reads under row-level security, as
@@ -38,9 +42,11 @@ from harness.optional_actions import WEB_GET
 from harness.result_summary import (
     FIXED_CODES,
     REFUSAL_CODES,
+    STATE_EXECUTED,
     STATE_NOT_EXECUTED,
     is_valid_summary,
 )
+from tool_gateway.adapters._http import PROXY_ANSWER_KEY, PROXY_ANSWERS
 
 #: The most tasks a ledger holds; one more is refused.
 LEDGER_LIMIT = 200
@@ -76,10 +82,14 @@ _TASKS_SQL = """
     LIMIT :limit
 """
 
-_DECISIONS_SQL = """
+_DECISIONS_SQL = f"""
     SELECT p.task_id, p.action, p.target -> 'logical_identity' ->> 'value' AS target_value,
            p.decision, p.decision_reasons, p.stage_detail,
-           p.target -> 'port' AS port, p.target -> 'path' AS path
+           p.target -> 'port' AS port, p.target -> 'path' AS path,
+           (SELECT v.derived_view ->> '{PROXY_ANSWER_KEY}'
+              FROM tool_runs r JOIN evidence v ON v.run_id = r.run_id
+             WHERE r.proposal_id = p.proposal_id
+             ORDER BY v.created_at DESC, v.evidence_id DESC LIMIT 1) AS proxy_answer
     FROM action_proposals p
     WHERE p.decision IS NOT NULL AND p.task_id = ANY(:ids)
     ORDER BY p.created_at, p.proposal_id
@@ -106,9 +116,12 @@ def _reason(value: object) -> str:
     return value if isinstance(value, str) and REASON_PATTERN.fullmatch(value) else OTHER
 
 
-def _why(summary: str | None, details: list[object]) -> str | None:
+def _why(summary: str | None, details: list[object], answers: list[object]) -> str | None:
     """``summary``, and for an allowed task that was not executed the reason its proposal closed
-    with. No detail leaves it as it is; one outside the closed set is ``other``."""
+    with, for one that was executed the egress proxy's reason when the proxy answered (R47).
+    None leaves it as it is; one outside the closed set is ``other``."""
+    if summary == STATE_EXECUTED and answers and answers[-1] is not None:
+        return f"{summary}:{answers[-1] if answers[-1] in PROXY_ANSWERS else OTHER}"
     if summary != STATE_NOT_EXECUTED or not details or details[-1] is None:
         return summary
     code = str(details[-1]).partition(":")[0]
@@ -134,13 +147,16 @@ def read_task_ledger(conn: Connection) -> TaskLedger:
     decided = conn.execute(text(_DECISIONS_SQL),
                            {"ids": [row["task_id"] for row in rows]}).mappings().all()
     details: dict[str, list[object]] = {}
+    answers: dict[str, list[object]] = {}
     for row in decided:
         details.setdefault(row["task_id"], []).append(row["stage_detail"])
+        answers.setdefault(row["task_id"], []).append(row["proxy_answer"])
     tasks = tuple(
         LedgerTaskRecord(task_id=row["task_id"], goal="", status=row["status"],
                          created_by=row["created_by"], owner_agent_id=row["owner_agent_id"],
                          result_summary=_why(_summary(row["result_summary"]),
-                                             details.get(row["task_id"], [])),
+                                             details.get(row["task_id"], []),
+                                             answers.get(row["task_id"], [])),
                          overlaps_with=tuple(row["overlaps_with"] or ()))
         for row in rows)
     refs: dict[str, str] = {}

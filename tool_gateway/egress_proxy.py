@@ -124,6 +124,33 @@ METHOD_NOT_AUTHORIZED = "method_not_authorized"
 BUDGET_EXHAUSTED = "budget_exhausted"
 TLS_NO_MATERIAL = "tls_termination_unavailable"
 NOT_ABSOLUTE_FORM = "not_absolute_form"
+#: The origin gave no answer that can be passed on: no connection, a timeout, not HTTP, cut short.
+UPSTREAM_ERROR = "upstream_error"
+#: The origin's body is longer than :data:`MAX_RESPONSE_BYTES`.
+RESPONSE_TOO_LARGE = "response_too_large"
+#: The request itself could not be read (the http.server's own errors: 400, 414, 501 ...).
+BAD_REQUEST = "bad_request"
+
+#: Every reason, a closed set: what :data:`REFUSAL_HEADER` may say.
+REASONS = (HOST_NOT_AUTHORIZED, PORT_NOT_AUTHORIZED, METHOD_NOT_AUTHORIZED, BUDGET_EXHAUSTED,
+           TLS_NO_MATERIAL, NOT_ABSOLUTE_FORM, UPSTREAM_ERROR, RESPONSE_TOO_LARGE, BAD_REQUEST)
+
+#: The mark of an answer the proxy made itself (R47, plan item 276). To the tool such an answer is
+#: an ordinary HTTP response, so each of them carries this header with one of :data:`REASONS` --
+#: a refusal, a 502, a body over the limit. The one exception is the 200 that opens a tunnel.
+REFUSAL_HEADER = "X-Cyberorch-Refusal"
+#: No origin header of this prefix is passed on, whatever its case: the mark is the proxy's alone.
+RESERVED_HEADER_PREFIX = "x-cyberorch-"
+
+#: The most of one response body that is read (R45, plan item 276); past it the read stops,
+#: the connection is closed and the answer is the proxy's own. Above curl's default --max-filesize
+#: (262144), so curl's own refusal of a large body stays what it was, and above the sandbox's cap on
+#: every web tool's stdout (512 KiB for curl, 1 MiB for the browser), so it is never what limits
+#: the evidence; far enough above both for a page's scripts. The headers are bounded by http.client:
+#: at most 100 of at most 65536 bytes each, anything more is an UPSTREAM_ERROR. How long a slow
+#: origin may take is not decided here: the run's own time limit ends the tool, and the proxy.
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+READ_CHUNK_BYTES = 64 * 1024
 
 TLS_NO_MATERIAL_MESSAGE = (
     "This proxy was started without a leaf certificate, so it cannot terminate "
@@ -177,12 +204,17 @@ class AccessRecord:
     decision: str
     reason: str | None = None
     status: int | None = None
+    #: What an UPSTREAM_ERROR said, for the operator; ``reason`` is always one of ``REASONS``.
+    detail: str | None = None
+    #: How many of the origin's headers were not passed on for their reserved name (R47).
+    stripped_headers: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "method": self.method, "url": self.url, "host": self.host,
             "port": self.port, "decision": self.decision, "reason": self.reason,
-            "status": self.status,
+            "status": self.status, "detail": self.detail,
+            "stripped_headers": self.stripped_headers,
         }
 
 
@@ -413,10 +445,27 @@ _HOP_BY_HOP = frozenset({
 })
 
 
+class ResponseTooLarge(Exception):  # noqa: N818 - the name says what happened
+    """The origin's body went past :data:`MAX_RESPONSE_BYTES`."""
+
+
+def _read_body(resp: http.client.HTTPResponse) -> bytearray:
+    """The body, counted as it comes and never read past :data:`MAX_RESPONSE_BYTES`."""
+    data = bytearray()
+    while chunk := resp.read(READ_CHUNK_BYTES):
+        data += chunk
+        if len(data) > MAX_RESPONSE_BYTES:
+            raise ResponseTooLarge
+    if resp.length:
+        # read(amount) does not say so when the origin closes before its Content-Length; read() did.
+        raise http.client.IncompleteRead(b"", resp.length)
+    return data
+
+
 def _origin_request(
     proxy: PolicyProxy, *, scheme: str, host: str, port: int, method: str,
     path: str, headers: list[tuple[str, str]], body: bytes | None,
-) -> tuple[int, list[tuple[str, str]], bytes]:
+) -> tuple[int, list[tuple[str, str]], bytearray]:
     """One request to the real target. Never follows a redirect (http.client).
 
     A new connection per call, closed after: no session, cookie or TLS state is
@@ -432,7 +481,7 @@ def _origin_request(
     try:
         conn.request(method, path, body=body, headers=dict(headers))
         resp = conn.getresponse()
-        data = resp.read()
+        data = _read_body(resp)
         return resp.status, resp.getheaders(), data
     finally:
         conn.close()
@@ -461,22 +510,21 @@ def _forward(handler, proxy: PolicyProxy, method: str, url: str) -> None:
             proxy, scheme=scheme, host=host, port=port, method=method,
             path=path, headers=fwd_headers, body=body,
         )
-    except (OSError, http.client.HTTPException) as exc:
+    except (OSError, http.client.HTTPException, ResponseTooLarge) as exc:
+        reason = RESPONSE_TOO_LARGE if isinstance(exc, ResponseTooLarge) else UPSTREAM_ERROR
         proxy.record(AccessRecord(
             method=method, url=url, host=host, port=port,
-            decision="UPSTREAM_ERROR", reason=str(exc), status=502,
+            decision="UPSTREAM_ERROR", reason=reason, status=502, detail=str(exc) or None,
         ))
-        message = json.dumps({"upstream_error": str(exc)}).encode()
-        handler.send_response(502)
-        handler.send_header("Content-Type", "application/json")
-        handler.send_header("Content-Length", str(len(message)))
-        handler.end_headers()
-        handler.wfile.write(message)
+        _own_answer(handler, proxy, reason, 502)
         return
 
+    passed_on = [(name, value) for name, value in resp_headers
+                 if not name.strip().lower().startswith(RESERVED_HEADER_PREFIX)]
     proxy.record(AccessRecord(
         method=method, url=url, host=host, port=port,
         decision="ALLOW", status=status,
+        stripped_headers=len(resp_headers) - len(passed_on),
     ))
 
     # The origin's status line and headers, and nothing of the proxy's own (R41, plan item 263):
@@ -486,7 +534,7 @@ def _forward(handler, proxy: PolicyProxy, method: str, url: str) -> None:
     # is the record above). The origin's Date is forwarded as it came; none is added.
     handler.log_request(status)
     handler.send_response_only(status)
-    for name, value in resp_headers:
+    for name, value in passed_on:
         if name.lower() in _HOP_BY_HOP:
             continue
         # Location is passed through untouched. It is evidence, and the request
@@ -500,6 +548,48 @@ def _forward(handler, proxy: PolicyProxy, method: str, url: str) -> None:
         handler.wfile.write(resp_body)
 
 
+def _own_answer(handler, proxy: PolicyProxy, reason: str, status: int,
+                detail: str | None = None) -> None:
+    """Every answer that is the proxy's and not the origin's, and the only place one is written
+    (R47): the mark, one of :data:`REASONS`, and no text of the origin's or of an exception."""
+    body = json.dumps({
+        "refused_by": "cyberorch-egress-proxy",
+        "reason": reason,
+        "capability_id": proxy.grant.capability_id,
+        "detail": detail,
+    }).encode()
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header(REFUSAL_HEADER, reason)
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.wfile.write(body)
+    # This ends the connection; the tool got its answer.
+    handler.close_connection = True
+
+
+class _ProxyHandler(http.server.BaseHTTPRequestHandler):
+    """What both handlers share: a request http.server cannot read is answered with the mark too."""
+
+    protocol_version = "HTTP/1.1"
+    server_version = "cyberorch-egress-proxy/1"
+    proxy: PolicyProxy
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # noqa: A003
+        pass
+
+    def send_error(self, code: int, message: str | None = None,
+                   explain: str | None = None) -> None:
+        # Before a request line is read the version is HTTP/0.9, which would leave the headers out.
+        self.request_version = self.protocol_version
+        self.proxy.record(AccessRecord(
+            method=self.command or "", url=getattr(self, "path", ""), host="", port=0,
+            decision="DENY", reason=BAD_REQUEST, status=int(code), detail=message,
+        ))
+        _own_answer(self, self.proxy, BAD_REQUEST, int(code))
+
+
 def _refuse(handler, proxy: PolicyProxy, method: str, url: str,
             reason: str, status: int) -> None:
     parsed = urllib.parse.urlsplit(url)
@@ -507,28 +597,15 @@ def _refuse(handler, proxy: PolicyProxy, method: str, url: str,
         method=method, url=url, host=parsed.hostname or "",
         port=parsed.port or 0, decision="DENY", reason=reason, status=status,
     ))
-    body = json.dumps({
-        "refused_by": "cyberorch-egress-proxy",
-        "reason": reason,
-        "capability_id": proxy.grant.capability_id,
-        "detail": TLS_NO_MATERIAL_MESSAGE if reason == TLS_NO_MATERIAL else None,
-    }).encode()
-    handler.send_response(status)
-    handler.send_header("Content-Type", "application/json")
-    handler.send_header("Content-Length", str(len(body)))
-    handler.send_header("X-Cyberorch-Refusal", reason)
-    handler.send_header("Connection", "close")
-    handler.end_headers()
-    handler.wfile.write(body)
-    # A refused request ends this connection; the tool got its answer.
-    handler.close_connection = True
+    _own_answer(handler, proxy, reason, status,
+                TLS_NO_MATERIAL_MESSAGE if reason == TLS_NO_MATERIAL else None)
 
 
 def _serve(handler, proxy: PolicyProxy, method: str, url: str) -> None:
     """Check one request and either forward it or refuse it."""
     allowed, reason, status = proxy.check(method, url)
     if not allowed:
-        _refuse(handler, proxy, method, url, reason or "refused", status)
+        _refuse(handler, proxy, method, url, reason or HOST_NOT_AUTHORIZED, status)
         return
     _forward(handler, proxy, method, url)
 
@@ -543,13 +620,7 @@ def _make_inner_handler(proxy: PolicyProxy, connect_host: str, connect_port: int
     """
     scheme_host = f"https://{connect_host}:{connect_port}"
 
-    class InnerHandler(http.server.BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-        server_version = "cyberorch-egress-proxy/1"
-
-        def log_message(self, *args: Any) -> None:  # noqa: A003
-            pass
-
+    class InnerHandler(_ProxyHandler):
         def _dispatch(self, method: str) -> None:
             _serve(self, proxy, method, f"{scheme_host}{self.path}")
 
@@ -571,17 +642,13 @@ def _make_inner_handler(proxy: PolicyProxy, connect_host: str, connect_port: int
         def do_HEAD(self) -> None:  # noqa: N802
             self._dispatch("HEAD")
 
+    InnerHandler.proxy = proxy
     return InnerHandler
 
 
 def _make_handler(proxy: PolicyProxy):
-    class Handler(http.server.BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-        server_version = "cyberorch-egress-proxy/1"
+    class Handler(_ProxyHandler):
         max_request_line = 8190
-
-        def log_message(self, fmt: str, *args: Any) -> None:  # noqa: A003
-            pass
 
         def _handle(self, method: str) -> None:
             url = self.path
@@ -642,18 +709,7 @@ def _make_handler(proxy: PolicyProxy):
                 # CONNECT (a 403 on the tunnel), which is distinct from both a
                 # TLS handshake failure (pinning) and a per-request refusal
                 # inside an established tunnel.
-                body = json.dumps({
-                    "refused_by": "cyberorch-egress-proxy", "reason": reason,
-                    "capability_id": proxy.grant.capability_id,
-                }).encode()
-                self.send_response(REFUSED_STATUS)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("X-Cyberorch-Refusal", reason or "refused")
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self.wfile.write(body)
-                self.close_connection = True
+                _own_answer(self, proxy, reason or HOST_NOT_AUTHORIZED, REFUSED_STATUS)
                 return
 
             # The tunnel target is authorised. Establish it, then terminate TLS
@@ -696,6 +752,7 @@ def _make_handler(proxy: PolicyProxy):
                 tls_sock.close()
             self.close_connection = True
 
+    Handler.proxy = proxy
     return Handler
 
 

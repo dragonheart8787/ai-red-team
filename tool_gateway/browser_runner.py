@@ -46,6 +46,10 @@ _LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
 #: named only to give a precise reason for the ones an attacker would reach for.
 _LOCAL_SCHEMES = ("file:", "chrome:", "devtools:", "view-source:", "about:")
 
+#: The egress proxy's mark on an answer it made itself (``egress_proxy.REFUSAL_HEADER``, lower-cased
+#: as Playwright gives names; copied, this file is alone in its image, and a test compares them).
+PROXY_REFUSAL_HEADER = "x-cyberorch-refusal"
+
 REFUSED_SCHEME = "scheme_not_permitted"
 REFUSED_WEBSOCKET = "websocket_not_supported"
 BUDGET_SUBRESOURCES = "subresource_ceiling_exceeded"
@@ -140,6 +144,11 @@ def _navigate(page, url: str, *, max_subresources: int, nav_timeout_ms: int) -> 
             BUDGET_SUBRESOURCES,
             f"navigation fetched more than {max_subresources} sub-resources",
         )
+    answered = response.headers.get(PROXY_REFUSAL_HEADER) if response else None
+    if answered is not None:
+        # The document is the egress proxy's, not the target's (R47, plan item 276).
+        return {"refused": False, "url": url, "proxy_refusal": answered,
+                "subresource_count": counter["n"]}
     content = page.content()
     return {
         "refused": False,

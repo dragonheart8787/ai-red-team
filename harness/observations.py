@@ -73,6 +73,7 @@ from sqlalchemy import Connection, text
 
 from agents.llm.worker_base import Observation
 from control_plane.canonicalizer.target import CanonicalizationError, normalize_ip
+from tool_gateway.adapters._http import PROXY_ANSWER_KEY
 
 #: The tool whose structural output the ping rule is about.
 NMAP_TOOL = "nmap"
@@ -193,12 +194,16 @@ def allowed_run_target(row: EvidenceWindowRow) -> str | None:
     which keeps ``decision = 'HUMAN_APPROVAL'`` -- and whose stored discovery has
     ``introduced_by_untrusted`` exactly ``False``, and a non-empty requested target. Whether that
     target is the proposed one, by canonical identity, is ``_discovery_provenance``'s step 2b.
+
+    A run the egress proxy answered instead of the target establishes nothing (R47, plan item 276).
     """
     if row.run_id is None:
         return None
     if row.proposal_decision != "ALLOW":
         return None
     if row.proposal_introduced_by_untrusted is not False:
+        return None
+    if isinstance(row.derived_view, Mapping) and PROXY_ANSWER_KEY in row.derived_view:
         return None
     target = row.requested_target
     if not isinstance(target, str) or not target.strip():

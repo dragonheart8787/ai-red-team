@@ -34,6 +34,7 @@ from control_plane.canonicalizer.target import (
     normalize_fqdn,
     normalize_ip,
 )
+from tool_gateway import egress_proxy
 
 #: Default ceiling on the response body pulled into evidence.
 DEFAULT_MAX_BYTES = 262_144
@@ -48,6 +49,15 @@ _STATUS_LINE = re.compile(r"^HTTP/(\d(?:\.\d)?)\s+(\d{3})")
 #: which must stay stdlib-only and cannot import this; the R41 table's W8 holds the two equal).
 #: curl --include prints it ahead of the tunnelled response (R41, plan item 263).
 CONNECT_REPLY = "HTTP/1.1 200 Connection established\r\n\r\n"
+
+#: The view's key that says the answer is the egress proxy's and not the target's (R47, plan item
+#: 276), and the codes it may hold: the proxy's own closed reasons, and one for a mark that names
+#: none of them. The same code is the run's ``scan_incomplete_reason``.
+PROXY_ANSWER_KEY = "egress_proxy_answer"
+PROXY_ANSWER_PREFIX = "egress_proxy_"
+PROXY_ANSWER_OTHER = PROXY_ANSWER_PREFIX + "other"
+PROXY_ANSWERS = frozenset(PROXY_ANSWER_PREFIX + r for r in egress_proxy.REASONS) | {
+    PROXY_ANSWER_OTHER}
 
 # Absolute and scheme-relative URLs, and bare host:port / bare IPv4, anywhere in
 # a body. Deliberately generous: this feeds *discovery*, where over-reporting
@@ -323,6 +333,33 @@ def strip_connect_reply(stdout: str) -> str:
     return stdout
 
 
+def proxy_answer_code(reason: str) -> str:
+    """The code for what the mark says; one outside the proxy's closed set is ``..._other``."""
+    code = PROXY_ANSWER_PREFIX + reason
+    return code if code in PROXY_ANSWERS else PROXY_ANSWER_OTHER
+
+
+def proxy_answer(stdout: str) -> str | None:
+    """The code when the response in ``stdout`` was made by the egress proxy, else ``None`` (R47).
+
+    To curl such an answer is an ordinary response, exit code 0. Read from the first response's own
+    headers and nowhere else: the refused CONNECT's when there was no tunnel, the response in the
+    tunnel after the CONNECT reply. The proxy passes on no origin header of that name, so the mark
+    is its own; a body, or a header line cut any other way than at a newline, says nothing.
+    """
+    lines = iter(strip_connect_reply(stdout).split("\n"))
+    if not _STATUS_LINE.match(next(lines)):
+        return None
+    for line in lines:
+        line = line.removesuffix("\r")
+        if not line:
+            return None
+        name, sep, value = line.partition(":")
+        if sep and name.lower() == egress_proxy.REFUSAL_HEADER.lower():
+            return proxy_answer_code(value.strip())
+    return None
+
+
 def _written(value: str) -> int:
     """How many characters ``value`` takes in a prompt: JSON-escaped, without its quotes."""
     return len(json.dumps(value, ensure_ascii=False)) - 2
@@ -369,8 +406,12 @@ def derive_view(
     or a candidate target is kept whole or left out and counted in ``dropped_headers`` or
     ``dropped_candidate_targets``. Cut here and nowhere later, so what the model reads and what
     ``_discovery_provenance`` searches are one string.
+
+    An answer the egress proxy made (:func:`proxy_answer`) is not the target's: nothing of it is
+    read into the view, which has ``PROXY_ANSWER_KEY`` instead (R47).
     """
-    stdout = strip_connect_reply(stdout)
+    answered = proxy_answer(stdout)
+    stdout = "" if answered is not None else strip_connect_reply(stdout)
     head, _, body = stdout.partition("\r\n\r\n")
     if not body and "\n\n" in stdout:
         head, _, body = stdout.partition("\n\n")
@@ -418,6 +459,8 @@ def derive_view(
     }
     if extra:
         view.update(extra)
+    if answered is not None:
+        view[PROXY_ANSWER_KEY] = answered
     # What is above always fits: each part has its own limit, and the counts are at their largest.
     # The headers and then the candidates take what is left. One over its own limit is left out
     # whole; from the first that does not fit in what is left, so is every later one.

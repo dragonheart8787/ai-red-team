@@ -670,7 +670,7 @@ def test_B1_the_runner_says_whose_the_document_is():
                                         nav_timeout_ms=1000)
 
     marked = shown({"x-cyberorch-refusal": "budget_exhausted"})
-    assert marked["proxy_refusal"] == "budget_exhausted"
+    assert marked.get("proxy_refusal") == "budget_exhausted"
     assert "the document" not in json.dumps(marked) and "status" not in marked
     own = shown({"server": "lab"})
     assert (own["status"], own["content_excerpt"]) == (403, "<p>the document</p>")

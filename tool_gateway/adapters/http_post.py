@@ -309,6 +309,12 @@ def extract_candidate_targets(body: str) -> list[str]:
     return _http.extract_candidate_targets(body)
 
 
+def scan_incomplete_reason(stdout: str, stderr: str) -> str | None:
+    """Why a run whose exit code may be 0 is not a result: the egress proxy answered, not the
+    target (R47, plan item 276)."""
+    return _http.proxy_answer(stdout)
+
+
 def derive_view(
     stdout: str, stderr: str, *, truncated_at: int = VIEW_EXCERPT_CHARS,
 ) -> dict[str, Any]:
