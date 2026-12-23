@@ -767,13 +767,17 @@ def test_X1_over_http_an_answer_is_known_for_whose_it_is(engagement, origin):
     assert (found[0], found[1], found[2], found[3], found[5]) == ("failed", 63, False, None, None)
 
 
-@pytest.mark.parametrize("granted,leaf,first,exit_code,code", [
-    pytest.param(9443, True, False, 56, "egress_proxy_port_not_authorized", id="connect"),
-    pytest.param(8443, False, False, 56, "egress_proxy_tls_termination_unavailable", id="no_leaf"),
-    pytest.param(8443, True, True, 0, "egress_proxy_budget_exhausted", id="tunnel"),
+@pytest.mark.parametrize("granted,leaf,first,ends_zero,code", [
+    pytest.param(9443, True, False, False, "egress_proxy_port_not_authorized", id="connect"),
+    pytest.param(8443, False, False, False, "egress_proxy_tls_termination_unavailable",
+                 id="no_leaf"),
+    pytest.param(8443, True, True, True, "egress_proxy_budget_exhausted", id="tunnel"),
 ])
 def test_X2_over_https_the_mark_is_found_in_both_places(engagement, origin, granted, leaf, first,
-                                                        exit_code, code):
+                                                        ends_zero, code):
+    # The block's "exit 56" for the refused CONNECT is superseded by plan item 278: the number is
+    # curl's (56 from this repository's machine, 7 from CI #429's), and only "not 0" is asked. In
+    # the tunnel it is exactly 0, which is what R47 is about.
     from control_plane.tls.engagement_ca import generate_ca, sign_leaf
     box, authority = _box(), generate_ca(engagement.eid)
     signed = sign_leaf(authority, IP)
@@ -791,7 +795,8 @@ def test_X2_over_https_the_mark_is_found_in_both_places(engagement, origin, gran
         assert engagement.runs()[-1].status == "succeeded"
     engagement.propose(box, path="/403", **ways)
     run = engagement.runs()[-1]
-    assert (run.status, run.exit_code, run.fresh, run.reason) == ("failed", exit_code, False, code)
+    assert (run.status, run.fresh, run.reason) == ("failed", False, code)
+    assert type(run.exit_code) is int and (run.exit_code == 0) is ends_zero
     assert run.derived_view["egress_proxy_answer"] == code
 
 

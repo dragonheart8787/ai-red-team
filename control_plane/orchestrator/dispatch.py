@@ -1008,7 +1008,7 @@ def dispatch_scan(
         return ran
     # A tool may declare that its exit code cannot tell the target's answer from another's (R47,
     # plan item 276: the egress proxy's own 403, 429 or 502 is an ordinary response to curl). Asked
-    # whatever the exit code, so a refused CONNECT, exit 56, has its reason too.
+    # whatever the exit code, so a refused CONNECT, which curl ends non-zero, has its reason too.
     completeness = getattr(started.adapter, "scan_incomplete_reason", None)
     return _record_scan_result(
         engagement_id=engagement_id, proposal_id=proposal_id, actor=actor,

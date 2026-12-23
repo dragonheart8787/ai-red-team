@@ -1,5 +1,5 @@
 # ruff: noqa: E501  -- the edits quote source lines verbatim; they must match exactly
-"""The mutations of R45 and R47 (plan items 276-277), as runnable checks (``mutation_check.py``).
+"""The mutations of R45 and R47 (plan items 276-278), as runnable checks (``mutation_check.py``).
 
 ``python scripts/mutations_r45_r47.py --list`` names them. The table they are held against is the
 pre-registered block of ``tests/test_r45_r47_proxy_answers.py``. A mutation of the proxy is held
@@ -137,6 +137,10 @@ CATALOGUE = [
     one("M27", "web.render does not look at the mark", (R4,), BROWSER,
         "        return _proxy_answer(json.loads(stdout or \"{}\"))\n", "        return None\n",
         targets=(R4 + "[proxy]",)),
+    one("M28", "dispatch asks only when the exit code is not 0", (R1, X1, X2), DISPATCH, ASKED,
+        "        incomplete_reason=(completeness(ran.stdout, ran.stderr)\n"
+        "                           if completeness and not ran.succeeded else None),\n",
+        targets=(X1, X2 + "[tunnel]")),
 ]
 
 
