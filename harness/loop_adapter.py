@@ -36,7 +36,10 @@ this file to). It has no process entry, no lock and no signal handling: those ar
   default) widen the candidates and the two checks by name. A ``dns.resolve`` proposal goes to
   ``propose_action`` with the registered nameserver written into its target, over whatever it
   carried, with the registered allowlist, and in the action's own image
-  (:func:`sandbox_for_action`); every other proposal goes as it did before.
+  (:func:`sandbox_for_action`); every other proposal goes as it did before. An
+  ``http.fingerprint`` (T3, plan item 279) reads evidence ``work`` finds in this engagement
+  (:func:`harness.source_evidence.source_of`): what the proposal carried under that
+  name is dropped, and ``propose`` writes the id ``work`` found and no other.
 
 It writes nothing itself: every write goes through ``create_task`` (inside
 :func:`harness.task_source.plan_and_create_tasks`), ``claim_task``, ``propose_action`` and
@@ -63,12 +66,20 @@ from control_plane.orchestrator.engagement import get_engagement
 from control_plane.orchestrator.run_proxy import RunProxy
 from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import engagement_scope
-from harness.action_allowlist import RefusalCounter
+from harness.action_allowlist import SOURCE_EVIDENCE_KEY, RefusalCounter
 from harness.enrolment import EnrolmentReader
-from harness.optional_actions import DNS_RESOLVE, OFF, WEB_GET, OptionalActions, problems
+from harness.optional_actions import (
+    DNS_RESOLVE,
+    HTTP_FINGERPRINT,
+    OFF,
+    WEB_GET,
+    OptionalActions,
+    problems,
+)
 from harness.ports import LiveTask, PlannedTask, PlanResult, WorkResult
 from harness.registry_view import candidates_from_registry
 from harness.round_snapshot import RoundSnapshot, build_state_summary, take_round_snapshot
+from harness.source_evidence import source_of
 from harness.task_ledger import ledger_of
 from harness.task_source import RunTaskLedger, plan_and_create_tasks
 from tool_gateway import registry
@@ -160,6 +171,8 @@ class LoopAdapter:
         self._refusals = RefusalCounter(optional=optional_actions.names,
                                         web_ports=optional_actions.web_ports)
         self._tasks: dict[str, ProposedTask] = {}
+        #: The evidence ``work`` found for a task's http.fingerprint (T3, plan item 279).
+        self._sources: dict[str, str] = {}
 
     @property
     def refusals(self) -> RefusalCounter:
@@ -248,7 +261,21 @@ class LoopAdapter:
                     calls[index] = dataclasses.replace(calls[index], task_id=task_id)
         if proposal is None:
             return WorkResult(refusal=True)
+        if proposal.action == HTTP_FINGERPRINT:         # D69-TOOLS T3, plan item 279
+            proposal = self._with_source(engagement_id, task_id, proposal)
         return WorkResult(proposal=proposal, action=proposal.action)
+
+    def _with_source(self, engagement_id: str, task_id: str,
+                     proposal: ProposedAction) -> ProposedAction:
+        """``proposal`` with the evidence the harness found, and without one when there is none;
+        never with what it carried. ``decide_after_work`` refuses the one without."""
+        target = {key: value for key, value in proposal.target.items()
+                  if key != SOURCE_EVIDENCE_KEY}
+        self._sources.pop(task_id, None)
+        found = source_of(engagement_id, target)
+        if found is not None:
+            target[SOURCE_EVIDENCE_KEY] = self._sources[task_id] = found
+        return dataclasses.replace(proposal, target=target)
 
     # -- 8. load_policy -----------------------------------------------------------------------
 
@@ -269,6 +296,8 @@ class LoopAdapter:
             return self._propose_dns(engagement_id, carried, policy, idempotency_key)
         if proposal.action == WEB_GET:                  # D69-TOOLS T2, plan item 274
             return self._propose_web(engagement_id, carried, policy, idempotency_key)
+        if proposal.action == HTTP_FINGERPRINT:         # D69-TOOLS T3, plan item 279
+            return self._propose_fingerprint(engagement_id, carried, policy, idempotency_key)
         return propose_action(
             engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
             policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
@@ -299,6 +328,22 @@ class LoopAdapter:
             sandbox=sandbox_for_action(carried.action, self._sandbox),
             egress_proxy=RunProxy(tool_network=self._optional.web_tool_network,
                                   target_network=self._optional.web_target_network),
+            idempotency_key=idempotency_key)
+
+    def _propose_fingerprint(self, engagement_id: str, carried: ProposedAction, policy: object,
+                             idempotency_key: str) -> object:
+        """The evidence ``work`` found for this task, and whatweb's image. No proxy and no
+        allowlist: dispatch gives the container no network."""
+        if not self._optional.http_fingerprint:
+            raise ValueError("http.fingerprint is not turned on for this run")
+        source = self._sources.pop(carried.task_id, None)
+        if source is None:
+            raise ValueError("no evidence was found for this task's http.fingerprint")
+        target = {**carried.target, SOURCE_EVIDENCE_KEY: source}
+        return propose_action(
+            engagement_id=engagement_id, proposal=dataclasses.replace(carried, target=target),
+            reviewer=self._reviewer, policy=policy, agent_id=self._worker.agent_id,
+            actor=self._actor, sandbox=sandbox_for_action(carried.action, self._sandbox),
             idempotency_key=idempotency_key)
 
     # -- 10. complete -------------------------------------------------------------------------

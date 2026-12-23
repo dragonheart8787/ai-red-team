@@ -428,9 +428,14 @@ def test_S1_the_sets_are_closed_and_every_default_is_off():
     from harness.loop_adapter import LoopAdapter
     from scripts import run_harness, run_shadow
     assert allowlist.ALLOWED_ACTIONS == TWO == allowlist.offered_actions()
-    assert allowlist.OPTIONAL_ACTIONS == ("dns.resolve", "web.get")
-    assert dict(allowlist.OPTIONAL_TARGET_TYPES) == {"dns.resolve": ("fqdn",), "web.get": ("ip",)}
-    assert dict(allowlist.OPTIONAL_SCOPE_TYPES) == {"dns.resolve": ("fqdn",), "web.get": ("cidr",)}
+    # The block's Rules say "exactly" the two names and their types: superseded by plan item 279 (T3
+    # adds http.fingerprint, and its table's S1 is the lock on the whole set); not a wrong
+    # expectation of T2's.
+    assert allowlist.OPTIONAL_ACTIONS == ("dns.resolve", "web.get", "http.fingerprint")
+    assert {name: allowlist.OPTIONAL_TARGET_TYPES[name] for name in ("dns.resolve", "web.get")} == {
+        "dns.resolve": ("fqdn",), "web.get": ("ip",)}
+    assert {name: allowlist.OPTIONAL_SCOPE_TYPES[name] for name in ("dns.resolve", "web.get")} == {
+        "dns.resolve": ("fqdn",), "web.get": ("cidr",)}
     off = optional.OptionalActions((), None, None, (), None, None)
     assert optional.OFF == optional.OptionalActions() == off
     for function in (LoopAdapter, run_harness.main):

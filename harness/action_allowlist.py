@@ -9,7 +9,9 @@ actions a run may be started with, by name, through its registration. The defaul
 none every function here answers as it did before. ``dns.resolve`` is offered on an ``fqdn`` scope
 object for an ``fqdn`` target; ``web.get`` (T2, plan item 274) on a ``cidr`` scope object for an
 ``ip`` target (:data:`OPTIONAL_SCOPE_TYPES`, :data:`OPTIONAL_TARGET_TYPES`), at a port of the
-registration's list and a path :func:`check_web_request` accepts.
+registration's list and a path :func:`check_web_request` accepts; ``http.fingerprint`` (T3, plan
+item 279) where web.get is, under the same rules, once :func:`check_source_evidence` finds that the
+harness has given it the evidence to read.
 The checks learn what a run turned on from the run's own :class:`RefusalCounter`, made with it.
 
 ``ad.collect``, ``code.scan``, ``code.secrets`` and the other ``web.*`` actions are outside it.
@@ -51,7 +53,12 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from agents.llm.worker_base import WEB_GET, ScopeCandidate, web_path_accepted
+from agents.llm.worker_base import (
+    HTTP_FINGERPRINT,
+    WEB_REQUEST_ACTIONS,
+    ScopeCandidate,
+    web_path_accepted,
+)
 
 #: The closed allowlist. Not configuration, not read from the database, not widened at
 #: run time. D69-6 (A').
@@ -59,15 +66,18 @@ ALLOWED_ACTIONS: tuple[str, ...] = ("network.scan", "network.recon")
 
 #: The closed set a run may turn on besides :data:`ALLOWED_ACTIONS`, each by name (D69-TOOLS T1,
 #: plan item 269). None is on by default. Not configuration either: what a registration may name.
-OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve", "web.get")
+OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve", "web.get", "http.fingerprint")
 #: The target types an optional action is offered for; any other is refused. web.get takes no
 #: ``fqdn``: what the egress proxy would resolve a name to is not verified (plan item 274).
 OPTIONAL_TARGET_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {"dns.resolve": ("fqdn",), "web.get": ("ip",)})
+    {"dns.resolve": ("fqdn",), "web.get": ("ip",), "http.fingerprint": ("ip",)})
 #: The scope-object types an optional action is offered on. web.get's target-side network comes from
 #: a cidr scope object (``control_plane.scheduler.allowlist.derive_block``).
 OPTIONAL_SCOPE_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {"dns.resolve": ("fqdn",), "web.get": ("cidr",)})
+    {"dns.resolve": ("fqdn",), "web.get": ("cidr",), "http.fingerprint": ("cidr",)})
+
+#: Where a proposal's target holds the evidence an http.fingerprint reads.
+SOURCE_EVIDENCE_KEY = "source_evidence_id"
 
 #: Which check refused. The Supervisor side plans tasks; the Worker side proposes actions.
 SIDE_TASK = "task"
@@ -93,6 +103,9 @@ REASON_CODES = (*REASON_CODES, REASON_TARGET_TYPE_NOT_ALLOWED)
 REASON_PORT_NOT_ALLOWED = "port_not_allowed"
 REASON_PATH_NOT_ALLOWED = "path_not_allowed"
 REASON_CODES = (*REASON_CODES, REASON_PORT_NOT_ALLOWED, REASON_PATH_NOT_ALLOWED)
+# D69-TOOLS T3 (plan item 279): an http.fingerprint for which there is no web.get evidence to read.
+REASON_SOURCE_NOT_FOUND = "source_evidence_not_found"
+REASON_CODES = (*REASON_CODES, REASON_SOURCE_NOT_FOUND)
 
 
 def offered_actions(optional: tuple[str, ...] = ()) -> tuple[str, ...]:
@@ -187,7 +200,7 @@ def candidates_from_scope_objects(
     model. Each row keeps only the actions on :data:`ALLOWED_ACTIONS`, in the row's own
     order; a row left with none is left out entirely. ``optional`` names the optional actions this
     run turned on; one is kept only on a row of a type it is offered on. ``web_ports`` goes on the
-    candidates that offer web.get.
+    candidates that offer web.get or http.fingerprint.
     """
     names = offered_actions(optional)
     offered: list[ScopeCandidate] = []
@@ -203,7 +216,7 @@ def candidates_from_scope_objects(
             type=scope_object.type,
             value=scope_object.value,
             allowed_actions=actions,
-            web_ports=web_ports if WEB_GET in actions else (),
+            web_ports=web_ports if set(WEB_REQUEST_ACTIONS) & set(actions) else (),
         ))
     return tuple(offered)
 
@@ -230,12 +243,13 @@ def check_target_type(action: Any, target: Any, *, side: str,
 def check_web_request(action: Any, target: Any, *,
                       counter: RefusalCounter | None = None) -> ActionCheck:
     """Refuse a web.get proposal whose port is not one the run registered, or whose path is not
-    accepted (D69-TOOLS T2, plan item 274). Any other action passes.
+    accepted (D69-TOOLS T2, plan item 274); the same of an http.fingerprint (T3, plan item 279).
+    Any other action passes.
 
     The Worker's reply is held to the same two in ``BaseWorker._to_proposal``; here they are asked
     of the proposal itself, whoever made it, and counted. No port or no path is refused too.
     """
-    if action != WEB_GET:
+    if action not in WEB_REQUEST_ACTIONS:
         return ActionCheck(allowed=True, reason=None)
     asked = target if isinstance(target, Mapping) else {}
     port = asked.get("port")
@@ -243,6 +257,20 @@ def check_web_request(action: Any, target: Any, *,
         return _refused(counter, side=SIDE_PROPOSAL, reason=REASON_PORT_NOT_ALLOWED)
     if not web_path_accepted(asked.get("path")):
         return _refused(counter, side=SIDE_PROPOSAL, reason=REASON_PATH_NOT_ALLOWED)
+    return ActionCheck(allowed=True, reason=None)
+
+
+def check_source_evidence(action: Any, target: Any, *,
+                          counter: RefusalCounter | None = None) -> ActionCheck:
+    """Refuse an http.fingerprint proposal with no evidence to read (T3, plan item 279).
+
+    The id is the harness's own: ``LoopAdapter.work`` has dropped whatever the proposal carried and
+    written what it found, or nothing. Any other action passes.
+    """
+    if action != HTTP_FINGERPRINT:
+        return ActionCheck(allowed=True, reason=None)
+    if not isinstance(target, Mapping) or not target.get(SOURCE_EVIDENCE_KEY):
+        return _refused(counter, side=SIDE_PROPOSAL, reason=REASON_SOURCE_NOT_FOUND)
     return ActionCheck(allowed=True, reason=None)
 
 

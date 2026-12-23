@@ -185,7 +185,7 @@ snapshot** (item 96 a): its values do not change if policy changes during the ru
 | `database` | `host=… name=… role=…`; never the password | `DATABASE_URL` parts, `banner_facts.py:73-77` |
 | `migration_head` | the migration the database is at | `alembic_version`, `:60-65` |
 | `switches` | `task_relation_enforce`, `goal_fit_enforce` | the effective policy of the enrolled engagements, `:80-91`; no engagement enrolled, or engagements that disagree, is no banner and exit 10 |
-| `action_set` | `network.scan, network.recon` | `ALLOWED_ACTIONS`, `harness/action_allowlist.py:56`, and after them the optional actions the run was started with (none by default; only `dns.resolve` and `web.get` can be; plan items 269, 274) |
+| `action_set` | `network.scan, network.recon` | `ALLOWED_ACTIONS`, `harness/action_allowlist.py:56`, and after them the optional actions the run was started with (none by default; only `dns.resolve`, `web.get` and, beside web.get, `http.fingerprint` can be; plan items 269, 274, 279) |
 | `engagements` | the engagements the loop visits, in order | the single read of step (3), `run_harness.py:127` |
 | `role_models` | `model` of Supervisor, Worker, reviewer; `(not set)` if none | `:125-126` |
 | `cli_version` | the project version | `pyproject.toml`, `:94-103` |

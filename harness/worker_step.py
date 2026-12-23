@@ -10,7 +10,9 @@ is one of five things, and the first four end the task without a proposal:
 * a proposal of an optional action the run turned on, for a target type that action is not offered
   for -> ``not_run``, counted the same way (D69-TOOLS T1, plan item 269: ``check_target_type``);
 * a web.get proposal for a port the run did not register or a path that is not accepted ->
-  ``not_run``, counted the same way (T2, plan item 274: ``check_web_request``);
+  ``not_run``, counted the same way (T2, plan item 274: ``check_web_request``), and so is an
+  http.fingerprint proposal, or one with no evidence to read (T3, plan item 279:
+  ``check_source_evidence``);
 * a proposal whose action is on the list -> ``propose``: the loop goes on to the pause check, the
   cap check and the proposal.
 
@@ -23,6 +25,7 @@ from harness.action_allowlist import (
     SIDE_PROPOSAL,
     RefusalCounter,
     check_proposal_action,
+    check_source_evidence,
     check_target_type,
     check_web_request,
 )
@@ -43,5 +46,8 @@ def decide_after_work(result: WorkResult, refusals: RefusalCounter) -> str:
         return STEP_NOT_RUN
     if not check_web_request(result.action, getattr(result.proposal, "target", None),
                              counter=refusals).allowed:
+        return STEP_NOT_RUN
+    if not check_source_evidence(result.action, getattr(result.proposal, "target", None),
+                                 counter=refusals).allowed:
         return STEP_NOT_RUN
     return STEP_PROPOSE

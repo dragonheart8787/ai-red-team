@@ -33,6 +33,10 @@ the allowlist it is given.
   scope object authorizes, or a part of it; ``function_api`` checks that for each proposal. Where
   the run also scans that range it must be the same block, or Docker refuses the second one.
 
+``http.fingerprint`` (T3, plan item 279) has no value of its own and asks no host: it reads what a
+web.get of the same run or an earlier one got. It is refused unless web.get is turned on too, whose
+``web_ports`` are the ports it may name.
+
 The networks of the actions turned on may not overlap each other.
 """
 
@@ -47,6 +51,7 @@ from harness.action_allowlist import offered_actions
 
 DNS_RESOLVE = "dns.resolve"
 WEB_GET = "web.get"
+HTTP_FINGERPRINT = "http.fingerprint"
 
 #: The TLS port, which the web.get adapter never asks in plain HTTP.
 TLS_PORT = 443
@@ -70,6 +75,10 @@ class OptionalActions:
         return WEB_GET in self.names
 
     @property
+    def http_fingerprint(self) -> bool:
+        return HTTP_FINGERPRINT in self.names
+
+    @property
     def dns_resolve(self) -> bool:
         return DNS_RESOLVE in self.names
 
@@ -86,6 +95,8 @@ def problems(optional: object) -> list[str]:
     except ValueError as exc:
         return [str(exc)]
     found = _dns_values(optional) + _web_values(optional)
+    if optional.http_fingerprint and not optional.web_get:
+        found.append("http.fingerprint needs web.get turned on: it reads what a web.get got")
     return found or _overlaps(optional)
 
 

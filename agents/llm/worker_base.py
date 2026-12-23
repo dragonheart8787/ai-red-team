@@ -111,6 +111,10 @@ _PORT_SPEC = re.compile(r"^[0-9,\-]+$")
 
 #: The action whose reply carries a port and a path (D69-TOOLS T2, plan item 274).
 WEB_GET = "web.get"
+#: The action that reads what a web.get got, named by the same port and path (T3, plan item 279).
+HTTP_FINGERPRINT = "http.fingerprint"
+#: The actions whose reply carries a port and a path, held to one set of rules.
+WEB_REQUEST_ACTIONS = (WEB_GET, HTTP_FINGERPRINT)
 #: What such a path may be: these characters, this long, and already in the canonicalizer's own
 #: form. No query, fragment, percent-encoding, space or curl glob: each is outside the set.
 WEB_PATH_PATTERN = "^/[A-Za-z0-9._~/-]*$"
@@ -139,7 +143,7 @@ class ScopeCandidate:
     value: str
     allowed_actions: tuple[str, ...]
     #: The ports a web.get may name (D69-TOOLS T2, plan item 274): the run's registration, on a
-    #: candidate that offers web.get; empty, and not shown, on any other.
+    #: candidate that offers web.get or http.fingerprint; empty, and not shown, on any other.
     web_ports: tuple[int, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
@@ -240,6 +244,9 @@ def proposal_schema(
     plan item 274); without it the schema is what it was, and so is its digest. Which ports may be
     named is the selected candidate's (``web_ports``), checked in ``_to_proposal`` as its
     ``allowed_actions`` are: one enum cannot depend on another field's value.
+
+    With http.fingerprint too (T3, plan item 279) the same two fields serve both, and say so. There
+    is no field for the evidence it reads: the harness finds that.
     """
     schema: dict[str, Any] = {
         "type": "object",
@@ -324,6 +331,17 @@ def proposal_schema(
                 "string, no fragment, no percent-encoding, no \"..\". Omitted, it is \"/\"."
             ),
         }
+        if HTTP_FINGERPRINT in actions:
+            schema["properties"]["port"]["description"] = (
+                "For web.get and http.fingerprint only, and required for both: the one port, taken "
+                "from the selected scope object's web_ports. Omit it for any other action."
+            )
+            schema["properties"]["path"]["description"] = (
+                "For web.get and http.fingerprint only: the path, such as \"/\" or \"/status\". No "
+                "query string, no fragment, no percent-encoding, no \"..\". Omitted, it is \"/\". "
+                "http.fingerprint asks the target nothing: it reads the newest answer a web.get to "
+                "this port and path got, and without one it is not run."
+            )
     return schema
 
 
@@ -943,8 +961,9 @@ class BaseWorker:
         }
         if isinstance(ports, str) and ports.strip():
             target["ports"] = ports.strip()
-        if action == WEB_GET and selected.web_ports:
-            # D69-TOOLS T2 (plan item 274). A candidate with no web_ports is a caller's that sets
+        if action in WEB_REQUEST_ACTIONS and selected.web_ports:
+            # D69-TOOLS T2 (plan item 274), and T3 (279): the same for http.fingerprint.
+            # A candidate with no web_ports is a caller's that sets
             # the port itself; its proposal is what it always was.
             port = payload.get("port")
             if type(port) is not int or port not in selected.web_ports:

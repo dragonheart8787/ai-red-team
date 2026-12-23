@@ -127,7 +127,8 @@ def actions_of(records: Sequence) -> tuple[str, ...]:
     was started under, so the reading is the same after the registration is emptied. A header
     without the key is a record from before it: ``ACTIONS`` alone. Records that differ, and a name
     outside the closed optional set, are a ``ReadingError``; so is a header that names web.get and
-    not the values it ran with (T2, plan item 274)."""
+    not the values it ran with (T2, plan item 274), or http.fingerprint and not web.get (T3, plan
+    item 279)."""
     from harness.action_allowlist import OPTIONAL_ACTIONS
     named = set()
     for record in records:
@@ -140,6 +141,9 @@ def actions_of(records: Sequence) -> tuple[str, ...]:
                 raise ReadingError(f"{record.file}: the header names an unknown optional action")
             if "web.get" in optional and not line.get("web_get"):
                 raise ReadingError(f"{record.file}: the header names web.get without its values")
+            if "http.fingerprint" in optional and "web.get" not in optional:
+                raise ReadingError(f"{record.file}: the header names http.fingerprint without "
+                                   "web.get")
             named.add(tuple(optional))
     if len(named) > 1:
         raise ReadingError("the records name different optional actions")

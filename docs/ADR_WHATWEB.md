@@ -110,6 +110,9 @@ is fixed: `-a 1 --follow-redirect=never --max-redirects 0 --color=never --quiet 
 ## 6. Decisions
 
 Recorded in plan items 262 (deferral, option 乙, acquisition (b)) and 265 (this batch's design).
+The harness may offer it, off by default and only beside `web.get` (plan item 279): the harness
+finds the source evidence (`harness/source_evidence.py`), and every check of
+`dispatch.fingerprint_source` is asked again.
 
 ## 7. What this document does not do
 

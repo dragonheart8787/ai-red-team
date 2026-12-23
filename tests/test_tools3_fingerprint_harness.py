@@ -28,6 +28,7 @@ from tests import test_tools2_web_harness as t2
 from tests.helpers import EngagementManager, ensure_test_baseline, make_engagement
 from tests.test_harness_h5c2_support import enrolled
 from tests.test_recon2_whatweb import MEASURED
+from tests.test_shadow_runner_guard import _subscription_only  # noqa: F401 - autouse (S4)
 
 # BEGIN PREREGISTERED
 # (plan item 279; written before the change, not to be changed after it)

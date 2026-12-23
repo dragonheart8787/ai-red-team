@@ -17,7 +17,8 @@ D69-TOOLS T2 (plan item 274) adds, from columns the pipeline writes: why an allo
 executed (``not_executed:<reason>``, from ``stage_detail``, one of :data:`NOT_EXECUTED_REASONS` or
 ``other``); and of a web.get its port, and a name of the ledger's own for its path (``p1``, ``p2``
 in order of appearance, the same path the same name). The path is a model's text, so it is handed
-on apart (``request_paths``) and shown only inside the untrusted block.
+on apart (``request_paths``) and shown only inside the untrusted block. An http.fingerprint has the
+same two (T3, plan item 279): its decision's ``action`` tells it from the web.get of the same path.
 
 R47 (plan item 276) adds why a run that was executed got no answer of the target's: the egress proxy
 answered (``executed:egress_proxy_<reason>``, from the evidence's own field, one of the adapters'
@@ -37,8 +38,8 @@ from dataclasses import dataclass
 from sqlalchemy import Connection, text
 
 from agents.llm.supervisor_base import DecisionRecord, LedgerTaskRecord
+from agents.llm.worker_base import WEB_REQUEST_ACTIONS
 from control_plane.state.db import engagement_scope
-from harness.optional_actions import WEB_GET
 from harness.result_summary import (
     FIXED_CODES,
     REFUSAL_CODES,
@@ -66,8 +67,11 @@ NETWORK_REFUSALS = (
     "allowlist_invalid", "allowlist_exceeds_scope", "target_outside_allowlist",
     "authorized_scope_missing",
 )
+#: ``control_plane.orchestrator.dispatch.SOURCE_REFUSED``, copied; a test compares the two (T3).
+SOURCE_REFUSAL = "source_evidence_refused"
 #: What may follow ``not_executed:``: the codes the pipeline closes an allowed proposal with.
-NOT_EXECUTED_REASONS = frozenset(FIXED_CODES + REFUSAL_CODES + NETWORK_REFUSALS)
+NOT_EXECUTED_REASONS = frozenset(
+    (*FIXED_CODES, *REFUSAL_CODES, *NETWORK_REFUSALS, SOURCE_REFUSAL))
 
 _TASKS_SQL = """
     SELECT t.task_id, t.status, t.created_by, t.owner_agent_id, t.overlaps_with,
@@ -129,8 +133,9 @@ def _why(summary: str | None, details: list[object], answers: list[object]) -> s
 
 
 def _request(row, refs: dict[str, str]) -> dict[str, object]:
-    """The port and the path's name of a web.get's decision; ``{}`` for any other."""
-    if row["action"] != WEB_GET:
+    """The port and the path's name of a web.get's or an http.fingerprint's decision; ``{}`` for
+    any other."""
+    if row["action"] not in WEB_REQUEST_ACTIONS:
         return {}
     port, path = row["port"], row["path"]
     return {"port": port if type(port) is int and 0 < port < 65536 else None,
