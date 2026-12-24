@@ -1,0 +1,1 @@
+harness stopped (exit 14): reason=no_progress rounds=3 counters={'skipped_engagement': 0, 'not_run': 0, 'not_executed': 0, 'unknown_outcome': 0, 'deduplicated': 0}
