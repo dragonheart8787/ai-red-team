@@ -103,8 +103,8 @@ CATALOGUE = [
         "    (*FIXED_CODES, *REFUSAL_CODES, *NETWORK_REFUSALS, SOURCE_REFUSAL))\n",
         "    (*FIXED_CODES, *REFUSAL_CODES, *NETWORK_REFUSALS))\n"),
     one("M15", "it is on by default", (S1,), SHADOW,
-        "REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ()\n",
-        "REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = (\"web.get\", \"http.fingerprint\")\n"),
+        "REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ",      # the mutant's value, whatever is registered
+        'REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ("web.get", "http.fingerprint") or '),
     one("M16", "the reading takes it without web.get", (S6,), READING,
         "            if \"http.fingerprint\" in optional and \"web.get\" not in optional:\n",
         "            if False:\n"),

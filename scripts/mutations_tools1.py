@@ -59,8 +59,8 @@ CATALOGUE = [
         "    return (*ALLOWED_ACTIONS, *optional)\n",
         "    return (*ALLOWED_ACTIONS, *(optional or OPTIONAL_ACTIONS))\n"),
     one("M2", "the empty registration turns dns.resolve on", (S1,), RUN_SHADOW,
-        "REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ()\n",
-        'REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve",)\n'),
+        "REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ",      # the mutant's value, whatever is registered
+        'REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve",) or '),
     one("M3", "a dns_server the proposal carries is used", (N2,), LOOP_ADAPTER,
         '        target = {**carried.target, "dns_server": self._optional.dns_server}\n',
         '        target = {"dns_server": self._optional.dns_server, **carried.target}\n'),

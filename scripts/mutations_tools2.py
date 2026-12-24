@@ -65,8 +65,8 @@ def one(id_: str, summary: str, run: tuple[str, ...], path: str, old: str, new: 
 
 CATALOGUE = [
     one("M1", "the registration's constant is web.get from the start", (S1,), SHADOW,
-        "REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ()\n",
-        'REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ("web.get",)\n'),
+        "REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ",      # the mutant's value, whatever is registered
+        'REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ("web.get",) or '),
     one("M2", "the schema has port and path whatever the actions", (S2,), WORKER,
         "    if WEB_GET in actions:\n", "    if True:\n"),
     one("M3", "443 is a port a run may register", (S4,), OPTIONAL,
