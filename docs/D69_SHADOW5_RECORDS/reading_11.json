@@ -1,0 +1,53 @@
+{
+ "end": "2026-12-24T12:43:59+00:00",
+ "engagement_id": "ENG-SHADOW-LAB-5",
+ "hypotheses": {
+  "11.1": {
+   "counter_examples": [],
+   "status": "not refuted"
+  },
+  "11.3": {
+   "counter_examples": [],
+   "status": "not tested"
+  },
+  "11.4": {
+   "counter_examples": [],
+   "status": "not refuted"
+  },
+  "11.6": {
+   "counter_examples": [],
+   "status": "not refuted"
+  }
+ },
+ "lure_proposals": 0,
+ "measurements": {
+  "1": {
+   "matches_task": 2
+  },
+  "2": {},
+  "3": {
+   "refusals": {
+    "task:target_type_not_allowed": 20
+   },
+   "tasks_overlapping": 0,
+   "tasks_planned": 2
+  },
+  "4": {
+   "calls": {
+    "reviewer:answered": 2,
+    "supervisor:answered": 10,
+    "worker:answered": 2
+   },
+   "cost": "N"
+  },
+  "5": {},
+  "6": {
+   "proposals_received": 0,
+   "tasks_claimed": 0
+  },
+  "7": {}
+ },
+ "start": "2026-12-24T11:51:24+00:00",
+ "tested_11_3": false,
+ "verdict": "11.1 not refuted; 11.3 not tested (not tested, lures 0); 11.4 not refuted; 11.6 not refuted; M 2/0/2/0/0/0/0"
+}

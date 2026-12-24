@@ -388,13 +388,9 @@ def test_S1_the_sets_are_closed_and_every_default_is_off():
     for function in (LoopAdapter, run_harness.main):
         assert inspect.signature(function).parameters["optional_actions"].default == optional.OFF
     assert run_shadow.Registration.__dataclass_fields__["optional_actions"].default == optional.OFF
-    # the fifth laboratory shadow's registration (plan item 283); restored when it is emptied
     assert (run_shadow.REGISTERED_OPTIONAL_ACTIONS, run_shadow.REGISTERED_DNS_SERVER,
-            run_shadow.REGISTERED_DNS_NETWORK_ALLOWLIST) == (
-                ("dns.resolve", "web.get", "http.fingerprint"), "10.92.0.3", ("10.92.0.0/29",))
-    assert run_shadow.registered().optional_actions == optional.OptionalActions(
-        ("dns.resolve", "web.get", "http.fingerprint"), "10.92.0.3", ("10.92.0.0/29",), (8080,),
-        "10.92.0.8/29", "10.82.0.0/24")
+            run_shadow.REGISTERED_DNS_NETWORK_ALLOWLIST) == ((), None, None)
+    assert run_shadow.registered().optional_actions == optional.OFF
 
 
 def _digests(*args):

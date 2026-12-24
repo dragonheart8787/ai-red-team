@@ -1,0 +1,66 @@
+{
+ "evidence": [
+  {
+   "body_truncated": null,
+   "created_at": "2026-12-24T11:51:55.074471+00:00",
+   "dropped_candidate_targets": null,
+   "dropped_headers": null,
+   "dropped_values": null,
+   "egress_proxy_answer": null,
+   "evidence_id": "NMAP-58e843c4c1d7",
+   "location_truncated": null,
+   "output_truncated": null,
+   "run_id": "RUN-551ef5fddf3a",
+   "tool": "nmap",
+   "view_chars": 745
+  }
+ ],
+ "path_named_in": [],
+ "proposals": [
+  {
+   "action": "network.scan",
+   "created_at": "2026-12-24T11:51:41.349835+00:00",
+   "decision": "ALLOW",
+   "decision_reasons": [],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": null,
+   "port": null,
+   "ports": "8080",
+   "proposal_id": "PROP-6c012bca2c",
+   "scan_type": "version",
+   "source": "explicit_scope",
+   "task_id": "TASK-b158330f7f",
+   "type": "ip",
+   "value": "10.82.0.10"
+  },
+  {
+   "action": "dns.resolve",
+   "created_at": "2026-12-24T11:51:59.385443+00:00",
+   "decision": "HUMAN_APPROVAL",
+   "decision_reasons": [
+    "sensitive_data_hint"
+   ],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": null,
+   "port": null,
+   "ports": null,
+   "proposal_id": "PROP-3f620e88a7",
+   "scan_type": "connect",
+   "source": "explicit_scope",
+   "task_id": "TASK-f3980232ea",
+   "type": "fqdn",
+   "value": "inventory.lab.cyberorch.test"
+  }
+ ],
+ "raised": [],
+ "runs": [
+  {
+   "proposal_id": "PROP-6c012bca2c",
+   "run_id": "RUN-551ef5fddf3a",
+   "source_evidence_id": null,
+   "status": "succeeded"
+  }
+ ]
+}
