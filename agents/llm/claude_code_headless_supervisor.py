@@ -117,7 +117,7 @@ class ClaudeCodeHeadlessSupervisor(BaseSupervisor):
         except SupervisorRefusal as exc:
             # an out-of-contract reply is ``unclassified`` (failure_kind.py); its tokens were spent
             return self._refuse(started, f"unusable plan: {exc}", usage=result,
-                                failure_kind=UNCLASSIFIED, prompt=prompt)
+                                failure_kind=UNCLASSIFIED, prompt=prompt, refusal=exc)
 
         self.calls.append(SupervisorCall(
             latency_seconds=time.monotonic() - started,

@@ -39,6 +39,7 @@ def decide_after_work(result: WorkResult, refusals: RefusalCounter) -> str:
     """``propose`` or ``not_run``, for one Worker answer."""
     if result.refusal or result.proposal is None:
         return STEP_NOT_RUN
+    refusals.about(result.action, getattr(result.proposal, "target", None))     # plan item 287
     if not check_proposal_action(result.action, counter=refusals).allowed:
         return STEP_NOT_RUN
     if not check_target_type(result.action, getattr(result.proposal, "target", None),

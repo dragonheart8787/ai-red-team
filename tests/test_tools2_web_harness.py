@@ -461,7 +461,9 @@ def test_S2_without_web_get_nothing_a_model_is_given_changes():
     from agents.llm.worker_base import proposal_schema
     allowlist = _allowlist()
     assert _digests() == _digests(()) == (WORKER_OFF, SUPERVISOR_OFF, REVIEWER)
-    assert _digests(("dns.resolve",)) == (WORKER_DNS, SUPERVISOR_DNS, REVIEWER)
+    # WORKER_DNS and SUPERVISOR_DNS are superseded by plan item 287's table (D69-DISCLOSE)
+    from tests.test_d69_disclose import ON
+    assert _digests(("dns.resolve",)) == (*ON[("dns.resolve",)], REVIEWER)
     for actions in (TWO, (*TWO, "dns.resolve")):
         properties = proposal_schema(scope_object_ids=("S",), actions=actions)["properties"]
         assert not {"port", "path"} & set(properties)
@@ -475,8 +477,11 @@ def test_S2_without_web_get_nothing_a_model_is_given_changes():
 
 def test_S3_the_digests_with_web_get_are_the_registered_ones():
     _new()
-    assert _digests(WEB) == (WORKER_WEB, SUPERVISOR_WEB, REVIEWER)
-    assert _digests(("dns.resolve", "web.get")) == (WORKER_BOTH, SUPERVISOR_BOTH, REVIEWER)
+    # the block's WORKER_WEB, SUPERVISOR_WEB, WORKER_BOTH and SUPERVISOR_BOTH are superseded by plan
+    # item 287's table (D69-DISCLOSE)
+    from tests.test_d69_disclose import ON
+    for names in (WEB, ("dns.resolve", "web.get")):
+        assert _digests(names) == (*ON[tuple(names)], REVIEWER)
 
 
 class _NoLock:

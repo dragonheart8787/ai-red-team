@@ -83,7 +83,7 @@ class EventObserver:
     def on_banner(self, facts) -> None:
         self._log.emit("banner", facts=facts)
 
-    def on_refusal(self, side, reason) -> None:
+    def on_refusal(self, side, reason, *_more) -> None:
         self._log.emit("refusal", side=side, reason=reason)
 
     def on_call(self, role, call) -> None:

@@ -110,8 +110,9 @@ CATALOGUE = [
         "            if False:\n"),
     one("M17", "it is offered on an ip scope object", (T1,), ALLOWLIST,
         "\"http.fingerprint\": (\"cidr\",)}", "\"http.fingerprint\": (\"cidr\", \"ip\")}"),
-    one("M18", "it is offered for a name", (T2,), ALLOWLIST,
-        "\"http.fingerprint\": (\"ip\",)}", "\"http.fingerprint\": (\"ip\", \"fqdn\")}",
+    # the one definition is worker_base's since plan item 287
+    one("M18", "it is offered for a name", (T2,), WORKER,
+        "HTTP_FINGERPRINT: (\"ip\",)}", "HTTP_FINGERPRINT: (\"ip\", \"fqdn\")}",
         targets=(T2 + "[fqdn]",)),
     one("M19", "the ports are shown beside web.get only", (T1,), ALLOWLIST,
         "web_ports if set(WEB_REQUEST_ACTIONS) & set(actions) else ()",

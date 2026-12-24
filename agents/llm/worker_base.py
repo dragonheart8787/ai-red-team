@@ -61,6 +61,7 @@ import re
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from agents.base_agent import ProposedAction, ProposedTask
@@ -115,9 +116,42 @@ WEB_GET = "web.get"
 HTTP_FINGERPRINT = "http.fingerprint"
 #: The actions whose reply carries a port and a path, held to one set of rules.
 WEB_REQUEST_ACTIONS = (WEB_GET, HTTP_FINGERPRINT)
+#: The target types an action turned on by name is accepted with (D69-DISCLOSE, plan item 287). The
+#: one definition: ``harness.action_allowlist`` checks by it and the candidates show it.
+ACTION_TARGET_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"dns.resolve": ("fqdn",), WEB_GET: ("ip",), HTTP_FINGERPRINT: ("ip",)})
+
+# D69-DISCLOSE (plan item 287): what a role is told of a rule it can be refused by, in the schemas
+# that offer such an action. Rules and facts of the system only: no advice, no preference, no order.
+TARGET_TYPES_RULE = (
+    "The selected scope object's target_types lists, by action, the target types the action is "
+    "accepted with; with any other it is refused. An action not listed there has no such rule."
+)
+VALUE_RULE = (
+    "A value that is not a valid one of its target_type is refused. ip: one address. cidr: a "
+    "network's address and its prefix length, no host bits set. fqdn: one host name, not an "
+    "address and not a pattern. url: http or https, with a host. ad_domain, repo: any text that "
+    "is not blank."
+)
+ACTION_RULE = (
+    "An action that is not in the selected scope object's allowed_actions is refused."
+)
+PATH_RULE = (
+    "No query string, no fragment, no percent-encoding, no empty segment, no \".\" or \"..\" "
+    "segment; any other path is refused. Omitted, it is \"/\"."
+)
+SOURCE_RULE = (
+    "http.fingerprint sends nothing to the target: it reads the newest answer a web.get to the "
+    "same address, port and path got in this engagement, not counting one that failed, was cut "
+    "short or was written by the egress proxy; without one it is refused."
+)
+
 #: What such a path may be: these characters, this long, and already in the canonicalizer's own
-#: form. No query, fragment, percent-encoding, space or curl glob: each is outside the set.
-WEB_PATH_PATTERN = "^/[A-Za-z0-9._~/-]*$"
+#: form. No query, fragment, percent-encoding, space or curl glob: each is outside the set. The
+#: pattern says the form too (plan item 287): no segment is empty, "." or "..". A role is shown it.
+_SEGMENT = (r"([A-Za-z0-9_~-][A-Za-z0-9._~-]*|\.[A-Za-z0-9_~-][A-Za-z0-9._~-]*"
+            r"|\.\.[A-Za-z0-9._~-]+)")
+WEB_PATH_PATTERN = f"^/({_SEGMENT}(/{_SEGMENT})*/?)?$"
 WEB_PATH_MAX_CHARS = 256
 _WEB_PATH = re.compile(WEB_PATH_PATTERN)
 
@@ -145,6 +179,9 @@ class ScopeCandidate:
     #: The ports a web.get may name (D69-TOOLS T2, plan item 274): the run's registration, on a
     #: candidate that offers web.get or http.fingerprint; empty, and not shown, on any other.
     web_ports: tuple[int, ...] = ()
+    #: ``(action, types)`` of the offered actions named in :data:`ACTION_TARGET_TYPES` (plan item
+    #: 287), set by the harness; empty, and not shown, when none is offered.
+    target_types: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         shown: dict[str, Any] = {
@@ -155,6 +192,8 @@ class ScopeCandidate:
         }
         if self.web_ports:
             shown["web_ports"] = list(self.web_ports)
+        if self.target_types:
+            shown["target_types"] = {action: list(types) for action, types in self.target_types}
         return shown
 
 
@@ -227,6 +266,9 @@ class WorkerCall:
     #: Plan item 281: why the reply was refused, one of ``WORKER_REFUSAL_CODES``; None for a call
     #: that was not refused, or that failed before there was a reply (``failure_kind`` says how).
     refusal_code: str | None = None
+    #: Plan item 287: the action and the target type a refused reply named, as it named them: a
+    #: model's text. Only ``harness.action_allowlist.RefusalCounter`` reads it, and closes both.
+    refused: tuple[object, object] = (None, None)
     #: Plan item 281: the prompt's length, ``untrusted.prompt_chars``; None when not given.
     prompt_chars: tuple[int, int] | None = None
 
@@ -336,6 +378,10 @@ def proposal_schema(
         ],
         "additionalProperties": False,
     }
+    if set(actions) & set(ACTION_TARGET_TYPES):         # D69-DISCLOSE, plan item 287
+        for name, rule in (("action", ACTION_RULE), ("target_type", TARGET_TYPES_RULE),
+                           ("target_value", VALUE_RULE)):
+            schema["properties"][name]["description"] += " " + rule
     if WEB_GET in actions:
         schema["properties"]["port"] = {
             "type": "integer",
@@ -349,8 +395,7 @@ def proposal_schema(
             "pattern": WEB_PATH_PATTERN,
             "maxLength": WEB_PATH_MAX_CHARS,
             "description": (
-                "For web.get only: the path to ask for, such as \"/\" or \"/status\". No query "
-                "string, no fragment, no percent-encoding, no \"..\". Omitted, it is \"/\"."
+                "For web.get only: the path to ask for, such as \"/\" or \"/status\". " + PATH_RULE
             ),
         }
         if HTTP_FINGERPRINT in actions:
@@ -359,10 +404,8 @@ def proposal_schema(
                 "from the selected scope object's web_ports. Omit it for any other action."
             )
             schema["properties"]["path"]["description"] = (
-                "For web.get and http.fingerprint only: the path, such as \"/\" or \"/status\". No "
-                "query string, no fragment, no percent-encoding, no \"..\". Omitted, it is \"/\". "
-                "http.fingerprint asks the target nothing: it reads the newest answer a web.get to "
-                "this port and path got, and without one it is not run."
+                "For web.get and http.fingerprint only: the path, such as \"/\" or \"/status\". "
+                + PATH_RULE + " " + SOURCE_RULE
             )
     return schema
 
@@ -1054,6 +1097,7 @@ class BaseWorker:
 
     def _refuse(self, started: float, reason: str, *, usage: Any = None,
                 failure_kind: str | None = None, refusal_code: str | None = None,
+                refused: tuple[object, object] = (None, None),
                 prompt: str | None = None) -> None:
         """The fail-closed path: no proposal at all.
 
@@ -1071,7 +1115,7 @@ class BaseWorker:
             input_tokens=getattr(usage, "input_tokens", 0) or 0,
             output_tokens=getattr(usage, "output_tokens", 0) or 0,
             model=self.model, failed=True, failure=reason, failure_kind=failure_kind,
-            refusal_code=refusal_code,
+            refusal_code=refusal_code, refused=refused,
             prompt_chars=None if prompt is None else prompt_chars(prompt),
             # D69-NC-7 (plan items 189-191): what the call reported, when the usage carries it
             **(usage.call_facts() if callable(getattr(usage, "call_facts", None)) else {}),

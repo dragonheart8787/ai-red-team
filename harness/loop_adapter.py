@@ -40,6 +40,10 @@ this file to). It has no process entry, no lock and no signal handling: those ar
   ``http.fingerprint`` (T3, plan item 279) reads evidence ``work`` finds in this engagement
   (:func:`harness.source_evidence.source_of`): what the proposal carried under that
   name is dropped, and ``propose`` writes the id ``work`` found and no other.
+* **What was refused is told to the Supervisor** (D69-DISCLOSE, plan item 287), when an optional
+  action is on: ``plan`` puts into the state how many refusals of each kind there were for the
+  engagement since the last plan that was not refused whole and did not fail. Closed values, kept in
+  this object: another run knows nothing of them.
 
 It writes nothing itself: every write goes through ``create_task`` (inside
 :func:`harness.task_source.plan_and_create_tasks`), ``claim_task``, ``propose_action`` and
@@ -50,10 +54,11 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+from collections import Counter
 from dataclasses import dataclass
 
 from agents.base_agent import ProposedAction, ProposedTask
-from agents.llm.supervisor_base import BaseSupervisor
+from agents.llm.supervisor_base import BaseSupervisor, RefusalRecord
 from agents.llm.worker_base import BaseWorker, ScopeCandidate, WorkerCall
 from control_plane.api.function_api import (
     claim_task,
@@ -65,7 +70,12 @@ from control_plane.orchestrator.engagement import get_engagement
 from control_plane.orchestrator.run_proxy import RunProxy
 from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import engagement_scope
-from harness.action_allowlist import SOURCE_EVIDENCE_KEY, RefusalCounter
+from harness.action_allowlist import (
+    SIDE_PLAN,
+    SIDE_PROPOSAL,
+    SOURCE_EVIDENCE_KEY,
+    RefusalCounter,
+)
 from harness.enrolment import EnrolmentReader
 from harness.optional_actions import (
     DNS_RESOLVE,
@@ -173,6 +183,9 @@ class LoopAdapter:
         self._refusals = RefusalCounter(optional=optional_actions.names,
                                         web_ports=optional_actions.web_ports)
         self._tasks: dict[str, ProposedTask] = {}
+        #: For each engagement, where in ``refusals.facts()`` its last usable plan began: what is
+        #: before it was in that plan's prompt (plan item 287).
+        self._told: dict[str, int] = {}
         #: The evidence ``work`` found for a task's http.fingerprint (T3, plan item 279).
         self._sources: dict[str, str] = {}
 
@@ -230,15 +243,47 @@ class LoopAdapter:
             state = dataclasses.replace(state, tasks=system_fields.tasks,
                                         decisions=system_fields.decisions,
                                         request_paths=system_fields.request_paths)
+        self._refusals.engagement_id = engagement_id
+        began = len(self._refusals.facts())
+        if self._optional.names:                        # D69-DISCLOSE, plan item 287
+            state = dataclasses.replace(state, refusals=self._untold(engagement_id))
+        before = self._calls_of(self._supervisor)
         outcome = plan_and_create_tasks(
             supervisor=self._supervisor, state=state, candidates=snap.candidates,
             engagement_id=engagement_id, created_by=self._supervisor.agent_id,
             ledger=self._ledger, counter=self._refusals)
+        self._note_refused_replies(self._supervisor, before, SIDE_PLAN)
+        if outcome.failure is None:
+            self._told[engagement_id] = began
+        whole = [r.reason for r in self._refusals.facts()[began:] if r.side == SIDE_PLAN]
         for created in outcome.created:
             self._tasks[created.task_id] = created.task
         return PlanResult(
             created=tuple(_planned(c.task_id, c.task) for c in outcome.created),
-            failure=outcome.failure, exact_targets=len(snap.exact_targets))
+            failure=outcome.failure, exact_targets=len(snap.exact_targets),
+            returned=outcome.returned, refusal_code=whole[-1] if whole else None)
+
+    def _untold(self, engagement_id: str) -> tuple[RefusalRecord, ...]:
+        """The engagement's refusals that no usable plan's prompt has held, counted by kind."""
+        counted = Counter(
+            (r.side, r.action, r.target_type, r.reason)
+            for r in self._refusals.facts()[self._told.get(engagement_id, 0):]
+            if r.engagement_id == engagement_id)
+        return tuple(RefusalRecord(*kind, count=count) for kind, count in sorted(counted.items()))
+
+    @staticmethod
+    def _calls_of(role: object) -> int:
+        calls = getattr(role, "calls", None)
+        return len(calls) if isinstance(calls, list) else 0
+
+    def _note_refused_replies(self, role: object, before: int, side: str) -> None:
+        """Each call since ``before`` whose reply the role refused by its own rules."""
+        for call in (getattr(role, "calls", None) or [])[before:]:
+            code = getattr(call, "refusal_code", None)
+            if code is not None:
+                action, target_type = getattr(call, "refused", (None, None))
+                self._refusals.record_reply(side=side, reason=code, action=action,
+                                            target_type=target_type)
 
     # -- 6. claim -----------------------------------------------------------------------------
 
@@ -253,6 +298,7 @@ class LoopAdapter:
         task = self._tasks.get(task_id)
         if task is None:
             raise LookupError(f"task {task_id} was not planned by this adapter")
+        self._refusals.engagement_id = engagement_id
         calls = getattr(self._worker, "calls", None)
         before = len(calls) if isinstance(calls, list) else None
         if isinstance(self._worker, BaseWorker):        # plan item 281: for its discovery only
@@ -268,6 +314,7 @@ class LoopAdapter:
             for index in range(before, len(calls)):
                 if isinstance(calls[index], WorkerCall):
                     calls[index] = dataclasses.replace(calls[index], task_id=task_id)
+            self._note_refused_replies(self._worker, before, SIDE_PROPOSAL)     # plan item 287
         if proposal is None:
             return WorkResult(refusal=True)
         if proposal.action == HTTP_FINGERPRINT:         # D69-TOOLS T3, plan item 279

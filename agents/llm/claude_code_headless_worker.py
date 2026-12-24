@@ -121,7 +121,9 @@ class ClaudeCodeHeadlessWorker(BaseWorker):
         except WorkerRefusal as exc:
             # an out-of-contract reply is ``unclassified`` (failure_kind.py); its tokens were spent
             return self._refuse(started, f"unusable proposal: {exc}", usage=result,
-                                failure_kind=UNCLASSIFIED, refusal_code=exc.code, prompt=prompt)
+                                failure_kind=UNCLASSIFIED, refusal_code=exc.code,
+                                refused=(result.payload.get("action"),
+                                         result.payload.get("target_type")), prompt=prompt)
 
         self.calls.append(WorkerCall(
             latency_seconds=time.monotonic() - started,

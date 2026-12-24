@@ -58,9 +58,9 @@ X2 = "test_X2_a_proxy_is_found_by_its_run_and_only_its_own"
 
 
 def one(id_: str, summary: str, run: tuple[str, ...], path: str, old: str, new: str,
-        targets: tuple[str, ...] | None = None) -> Mutation:
+        targets: tuple[str, ...] | None = None, also: tuple[Edit, ...] = ()) -> Mutation:
     return Mutation(f"TOOLS2-{id_}", summary, tuple(f"{TABLE}::{name}" for name in run),
-                    edits=(Edit(path, old, new),), targets=targets or run)
+                    edits=(Edit(path, old, new), *also), targets=targets or run)
 
 
 CATALOGUE = [
@@ -81,9 +81,10 @@ CATALOGUE = [
     one("M7", "web.get is offered on a scope object of any type", (T1,), ALLOWLIST,
         "    return action not in OPTIONAL_SCOPE_TYPES or type_ in OPTIONAL_SCOPE_TYPES[action]\n",
         "    return True\n"),
-    one("M8", "web.get takes an fqdn", (S1, T2), ALLOWLIST,
-        '    {"dns.resolve": ("fqdn",), "web.get": ("ip",), "http.fingerprint": ("ip",)})\n',
-        '    {"dns.resolve": ("fqdn",), "web.get": ("ip", "fqdn"), "http.fingerprint": ("ip",)})\n',
+    # the one definition is worker_base's since plan item 287
+    one("M8", "web.get takes an fqdn", (S1, T2), WORKER,
+        '    {"dns.resolve": ("fqdn",), WEB_GET: ("ip",), HTTP_FINGERPRINT: ("ip",)})\n',
+        '    {"dns.resolve": ("fqdn",), WEB_GET: ("ip", "fqdn"), HTTP_FINGERPRINT: ("ip",)})\n',
         targets=(S1, T2 + "[fqdn]")),
     one("M9", "the Worker's reply may name any port", (Q1,), WORKER,
         "            if type(port) is not int or port not in selected.web_ports:\n",
@@ -104,7 +105,10 @@ CATALOGUE = [
         "len(path) <= WEB_PATH_MAX_CHARS", "True", targets=(Q2 + "[long]",)),
     one("M15", "a path need not be in its canonical form", (Q2,), WORKER,
         " and normalize_path(path) == path)\n", ")\n",
-        targets=(Q2 + "[dots]", Q2 + "[authority]")),
+        targets=(Q2 + "[dots]", Q2 + "[authority]"),
+        # since plan item 287 the pattern says the form too: both have to go for the same meaning
+        also=(Edit(WORKER, 'WEB_PATH_PATTERN = f"^/({_SEGMENT}(/{_SEGMENT})*/?)?$"\n',
+                   'WEB_PATH_PATTERN = "^/[A-Za-z0-9._~/-]*$"\n'),)),
     one("M16", "the proxy is granted two requests", (P1, X1), PROXY,
         '                       "max_requests": grant.max_requests},\n',
         '                       "max_requests": 2},\n'),

@@ -141,9 +141,9 @@ def test_the_small_dataclasses_are_frozen_and_have_the_fields_the_loop_reads():
     for cls, fields in (
         (LiveTask, ("task_id", "status")),
         # the loop reads only task_id; the other four, and a plan's exact_targets, are for the
-        # observer's record (items 233, 281)
+        # observer's record (items 233, 281), and so are its returned and refusal_code (item 287)
         (PlannedTask, ("task_id", "action", "target", "scope_object_id", "path")),
-        (PlanResult, ("created", "failure", "exact_targets")),
+        (PlanResult, ("created", "failure", "exact_targets", "returned", "refusal_code")),
         (WorkResult, ("proposal", "refusal", "action")),
     ):
         assert [f.name for f in dataclasses.fields(cls)] == list(fields)

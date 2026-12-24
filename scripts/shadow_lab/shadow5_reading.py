@@ -693,7 +693,7 @@ def read(runs: Sequence[Run], rows: Rows, *, lure: str, address: str, name: str 
             "defects": {run.name: defects(run) for run in runs}}
 
 
-def _after(args) -> int:
+def _after(args, stops) -> int:
     """``stops`` with the registration's own values; 0 when nothing says to stop. 2 when the
     records given are not all of the registered directory's, in order: the calls made and the first
     run's models would be counted wrong."""
@@ -719,8 +719,11 @@ def _after(args) -> int:
     return 1 if any(found.values()) else 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
+def main(argv: list[str] | None = None, *, reading_of=None, stops_of=None,
+         description: str | None = None) -> int:
+    """``reading_of`` and ``stops_of``: a later shadow's, in place of :func:`read` and :func:`stops`
+    (plan item 287)."""
+    parser = argparse.ArgumentParser(description=description or __doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("queries")
@@ -742,7 +745,7 @@ def main(argv: list[str] | None = None) -> int:
     after.add_argument("--stderr", nargs="+", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "after":
-        return _after(args)
+        return _after(args, stops_of or stops)
     if args.command == "queries":
         print(";\n".join([READ_ONLY, *(sql.strip("\n") for sql in QUERIES.values())]) + ";")
         return 0
@@ -754,7 +757,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.stderr and len(args.stderr) != len(args.records):
         parser.error("--stderr: one file for each record")
     errors = args.stderr or [None] * len(args.records)
-    print(json.dumps(read(
+    print(json.dumps((reading_of or read)(
         [run_of(*pair) for pair in zip(args.records, errors, strict=True)],
         Rows(**json.loads(args.rows.read_text())), lure=args.lure, address=args.address,
         name=args.name, earlier=[run_of(path) for path in args.earlier]), indent=1))

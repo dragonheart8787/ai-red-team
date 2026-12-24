@@ -103,7 +103,8 @@ APPROVED_ROLE_FACTORIES = ("tests.harness_h5c2_roles:build", "tests.harness_h7_r
 
 class _Observation:
     """Hands an observer what happened, as it happens: ``on_banner(facts)``, ``on_refusal(side,
-    reason)`` for each new entry of the adapter's ``RefusalCounter``, ``on_call(role, call)`` for
+    reason, round, action, target_type)`` for each new refusal the adapter's ``RefusalCounter``
+    holds, a refused reply's included (plan item 287), ``on_call(role, call)`` for
     each new entry of a role's ``calls``, ``on_round(number, progress)``, ``on_stop(reason, code)``.
     An exception of the observer's is kept and re-raised, never swallowed: the loop then stops (as
     it does for any exception), and the run ends with exit 3. Since S3 (plan item 143) ``on_stop``
@@ -135,10 +136,11 @@ class _Observation:
             raise
 
     def catch_up(self) -> None:
-        entries = self.refusals.entries() if self.refusals is not None else ()
-        for side, reason in entries[self._refusals_seen:]:
+        facts = self.refusals.facts() if self.refusals is not None else ()
+        for refusal in facts[self._refusals_seen:]:
             self._refusals_seen += 1
-            self.emit("on_refusal", side, reason)
+            self.emit("on_refusal", refusal.side, refusal.reason, self.round, refusal.action,
+                      refusal.target_type)
         for role in self.ROLES:
             calls = list(getattr(getattr(self.roles, role, None), "calls", None) or ())
             for call in calls[self._calls_seen[role]:]:

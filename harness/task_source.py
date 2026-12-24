@@ -62,6 +62,7 @@ from control_plane.state.db import engagement_scope
 from harness.action_allowlist import (
     REASON_CIDR_WITHOUT_PREFIX,
     REASON_TARGET_NOT_CANONICAL,
+    SIDE_PLAN,
     SIDE_TASK,
     RefusalCounter,
     check_target_type,
@@ -110,6 +111,8 @@ class PlanOutcome:
 
     created: tuple[CreatedTask, ...] = ()
     failure: str | None = None
+    #: How many tasks the reply held (plan item 287); None when there was no usable reply.
+    returned: int | None = None
 
 
 def _is_cidr_without_prefix(task: ProposedTask) -> bool:
@@ -119,6 +122,19 @@ def _is_cidr_without_prefix(task: ProposedTask) -> bool:
         return False
     value = identity.get("value")
     return not (isinstance(value, str) and "/" in value)
+
+
+def _asked(supervisor: BaseSupervisor, state: StateSummary,
+           candidates: tuple[ScopeCandidate, ...], counter: RefusalCounter):
+    """The Supervisor's plan. A role that raises its refusal, instead of recording it on its call as
+    the real one does, has it kept here (plan item 287), and raised as it is."""
+    try:
+        return supervisor.plan(state=state, candidates=candidates)
+    except SupervisorRefusal as exc:
+        action, target_type = exc.refused
+        counter.record_reply(side=SIDE_PLAN, reason=exc.code, action=action,
+                             target_type=target_type)
+        raise
 
 
 def plan_and_create_tasks(
@@ -133,7 +149,7 @@ def plan_and_create_tasks(
 ) -> PlanOutcome:
     """Ask for one plan, refuse what the harness will not run, create the rest."""
     try:
-        planned = supervisor.plan(state=state, candidates=candidates)
+        planned = _asked(supervisor, state, candidates, counter)
     except SupervisorRefusal:
         return PlanOutcome(failure=PLAN_REFUSED)
     if planned is None:
@@ -141,6 +157,7 @@ def plan_and_create_tasks(
 
     allowed: list[ProposedTask] = []
     for task in planned:
+        counter.about(task.action, task.target)         # plan item 287
         if not check_task_action(task.action, counter=counter).allowed:
             continue
         if not check_target_type(task.action, task.target, side=SIDE_TASK,
@@ -164,4 +181,4 @@ def plan_and_create_tasks(
             )
         ledger.add(task_id)
         created.append(CreatedTask(task_id=task_id, task=task))
-    return PlanOutcome(created=tuple(created))
+    return PlanOutcome(created=tuple(created), returned=len(planned))

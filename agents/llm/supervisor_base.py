@@ -102,7 +102,17 @@ from typing import Any
 
 from agents.base_agent import ProposedTask
 from agents.llm.untrusted import BOUNDARY_EXPLANATION, prompt_chars, wrap_untrusted
-from agents.llm.worker_base import TARGET_TYPES, ScopeCandidate
+from agents.llm.worker_base import (
+    ACTION_TARGET_TYPES,
+    HTTP_FINGERPRINT,
+    REFUSAL_OTHER,
+    SOURCE_RULE,
+    TARGET_TYPES,
+    TARGET_TYPES_RULE,
+    VALUE_RULE,
+    WEB_REQUEST_ACTIONS,
+    ScopeCandidate,
+)
 
 #: Cap on the model's own output. A plan is a handful of short objects; a reply
 #: near this ceiling means the model is writing prose instead, and truncation
@@ -125,6 +135,22 @@ STATUS_ASSESSMENTS = ("work_remains", "objective_met", "blocked")
 #: because nothing under ``agents`` may import the harness.
 OUTCOME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}(:[a-z][a-z0-9_]{0,63})?$")
 OUTCOME_OTHER = "other"
+
+# D69-DISCLOSE (plan item 287): what the Supervisor is told of the rules its reply can be refused
+# by, in the schemas that offer an action turned on by name, beside worker_base's. Rules and facts.
+REPLY_RULE = (
+    "A reply that does not fit this schema is refused whole and no task of it is created; so is a "
+    "reply with a task whose action is not in its scope object's allowed_actions, or whose goal or "
+    "target_value is blank. A task refused for its target_type or its target_value is not created; "
+    "the other tasks of the reply are."
+)
+REFUSED_RULE = (
+    "refused_since_last_plan, in the header, is there when something was refused since the last "
+    "reply that could be used, that reply's own tasks included. Each row counts one kind, by side, "
+    "action, target_type and reason. side task: a task that was not created. side proposal: a "
+    "proposal that was not made. side plan: a reply refused whole."
+)
+REQUEST_RULE = "A task has no field for a port or a path; the Worker's proposal names them."
 
 
 @dataclass(frozen=True)
@@ -215,6 +241,21 @@ class DecisionRecord:
 
 
 @dataclass(frozen=True)
+class RefusalRecord:
+    """How many refusals of one kind the harness counted (D69-DISCLOSE, plan item 287).
+
+    Trusted, and only because every field is the harness's: ``harness.action_allowlist`` writes each
+    from a closed set, ``other`` for anything outside it. No target, path, goal or other text.
+    """
+
+    side: str
+    action: str
+    target_type: str
+    reason: str
+    count: int
+
+
+@dataclass(frozen=True)
 class FindingRecord:
     """One finding. ``claim`` is tool-derived, so this goes inside the block."""
 
@@ -270,6 +311,8 @@ class StateSummary:
     #: D69-TOOLS T2 (plan item 274): ``(path_ref, path)`` of the web.get rows among ``decisions``.
     #: A path is what a model wrote, so it is shown inside the block and nowhere else.
     request_paths: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    #: D69-DISCLOSE (plan item 287): what was refused since the last usable plan; empty, not shown.
+    refusals: tuple[RefusalRecord, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -305,10 +348,34 @@ class SupervisorCall:
     credential_expires_at_present: bool = False
     #: Plan item 281: the prompt's length, ``untrusted.prompt_chars``; None when not given.
     prompt_chars: tuple[int, int] | None = None
+    #: Plan item 287: why the reply was refused whole, one of ``SUPERVISOR_REFUSAL_CODES``; None for
+    #: a call that was not, or that failed before there was a reply.
+    refusal_code: str | None = None
+    #: Plan item 287: as ``WorkerCall.refused``, of the task the reply was refused for.
+    refused: tuple[object, object] = (None, None)
+
+
+#: Why a reply was refused whole, in the order the reasons are looked for (plan item 287). Closed,
+#: as ``worker_base.WORKER_REFUSAL_CODES`` is.
+SUPERVISOR_REFUSAL_CODES = (
+    "tasks_not_a_list", "too_many_tasks", "status_assessment_unknown", "task_not_an_object",
+    "scope_object_not_offered", "action_not_in_scope_object", "target_type_unknown",
+    "target_value_empty", "goal_empty", "priority_not_an_integer", "priority_out_of_range",
+)
 
 
 class SupervisorRefusal(ValueError):
-    """The model's reply cannot be turned into tasks, so there are none."""
+    """The model's reply cannot be turned into tasks, so there are none.
+
+    ``code`` is one of :data:`SUPERVISOR_REFUSAL_CODES`, or ``other``; ``refused`` is the action and
+    the target type of the task at fault, as the reply named them. The message may quote the reply.
+    """
+
+    def __init__(self, message: str = "", *, code: str = REFUSAL_OTHER,
+                 refused: tuple[object, object] = (None, None)) -> None:
+        super().__init__(message)
+        self.code = code if code in SUPERVISOR_REFUSAL_CODES else REFUSAL_OTHER
+        self.refused = refused
 
 
 def plan_schema(
@@ -318,8 +385,11 @@ def plan_schema(
 
     ``additionalProperties: false`` at both levels, and no field anywhere that
     names a tool, a capability or a budget.
+
+    With an action turned on by name among ``actions`` the descriptions also say the rules a reply
+    is refused by (D69-DISCLOSE, plan item 287); with none the schema and its digest are as before.
     """
-    return {
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {
             "status_assessment": {
@@ -411,6 +481,17 @@ def plan_schema(
         "required": ["status_assessment", "assessment_note", "tasks"],
         "additionalProperties": False,
     }
+    if set(actions) & set(ACTION_TARGET_TYPES):
+        tasks = schema["properties"]["tasks"]
+        named = tasks["items"]["properties"]
+        tasks["description"] += f" {REPLY_RULE} {REFUSED_RULE}"
+        named["target_type"]["description"] = TARGET_TYPES_RULE
+        named["target_value"]["description"] += " " + VALUE_RULE
+        if set(actions) & set(WEB_REQUEST_ACTIONS):
+            named["action"]["description"] += " " + REQUEST_RULE
+        if HTTP_FINGERPRINT in actions:
+            named["action"]["description"] += " " + SOURCE_RULE
+    return schema
 
 
 SUPERVISOR_SYSTEM_PROMPT = f"""\
@@ -524,6 +605,8 @@ class BaseSupervisor:
             ],
             "policy_decisions_so_far": [d.as_dict() for d in state.decisions],
         }
+        if state.refusals:                              # D69-DISCLOSE, plan item 287
+            header["refused_since_last_plan"] = [dataclasses.asdict(r) for r in state.refusals]
         trusted = (
             "Engagement objective, authorized scope, and the platform's own "
             "ledgers:\n"
@@ -584,30 +667,38 @@ class BaseSupervisor:
         raw = payload.get("tasks")
         if not isinstance(raw, list):
             raise SupervisorRefusal(
-                f"tasks must be a list, got {type(raw).__name__}"
+                f"tasks must be a list, got {type(raw).__name__}",
+                code="tasks_not_a_list"
             )
         if len(raw) > MAX_TASKS:
             raise SupervisorRefusal(
-                f"{len(raw)} tasks returned; at most {MAX_TASKS} per call"
+                f"{len(raw)} tasks returned; at most {MAX_TASKS} per call",
+                code="too_many_tasks"
             )
 
         assessment = payload.get("status_assessment")
         if assessment not in STATUS_ASSESSMENTS:
-            raise SupervisorRefusal(f"unknown status_assessment {assessment!r}")
+            raise SupervisorRefusal(
+                f"unknown status_assessment {assessment!r}",
+                code="status_assessment_unknown"
+            )
 
         offered = {c.scope_object_id: c for c in candidates}
         tasks: list[ProposedTask] = []
         for index, item in enumerate(raw):
             if not isinstance(item, dict):
                 raise SupervisorRefusal(
-                    f"task {index} is a {type(item).__name__}, not an object"
+                    f"task {index} is a {type(item).__name__}, not an object",
+                    code="task_not_an_object"
                 )
 
+            named = (item.get("action"), item.get("target_type"))
             scope_object_id = item.get("scope_object_id")
             if scope_object_id not in offered:
                 raise SupervisorRefusal(
                     f"task {index}: scope_object_id {scope_object_id!r} was not "
-                    f"among the {len(offered)} offered"
+                    f"among the {len(offered)} offered",
+                    code="scope_object_not_offered", refused=named
                 )
 
             # Against the selected candidate rather than the union, for the
@@ -620,36 +711,42 @@ class BaseSupervisor:
                 raise SupervisorRefusal(
                     f"task {index}: action {action!r} is not in "
                     f"{scope_object_id}'s allowed_actions "
-                    f"{list(selected.allowed_actions)}"
+                    f"{list(selected.allowed_actions)}",
+                    code="action_not_in_scope_object", refused=named
                 )
 
             target_type = item.get("target_type")
             if target_type not in TARGET_TYPES:
                 raise SupervisorRefusal(
-                    f"task {index}: unknown target_type {target_type!r}"
+                    f"task {index}: unknown target_type {target_type!r}",
+                    code="target_type_unknown", refused=named
                 )
 
             target_value = item.get("target_value")
             if not isinstance(target_value, str) or not target_value.strip():
                 raise SupervisorRefusal(
-                    f"task {index}: target_value must be a non-empty string"
+                    f"task {index}: target_value must be a non-empty string",
+                    code="target_value_empty", refused=named
                 )
 
             goal = item.get("goal")
             if not isinstance(goal, str) or not goal.strip():
                 raise SupervisorRefusal(
-                    f"task {index}: goal must be a non-empty string"
+                    f"task {index}: goal must be a non-empty string",
+                    code="goal_empty", refused=named
                 )
 
             priority = item.get("priority", 0)
             if not isinstance(priority, int) or isinstance(priority, bool):
                 raise SupervisorRefusal(
                     f"task {index}: priority must be an integer, got "
-                    f"{type(priority).__name__}"
+                    f"{type(priority).__name__}",
+                    code="priority_not_an_integer", refused=named
                 )
             if not 0 <= priority <= 9:
                 raise SupervisorRefusal(
-                    f"task {index}: priority {priority} outside 0-9"
+                    f"task {index}: priority {priority} outside 0-9",
+                    code="priority_out_of_range", refused=named
                 )
 
             tasks.append(ProposedTask(
@@ -663,7 +760,8 @@ class BaseSupervisor:
         return tasks
 
     def _refuse(self, started: float, reason: str, *, usage: Any = None,
-                failure_kind: str | None = None, prompt: str | None = None) -> None:
+                failure_kind: str | None = None, prompt: str | None = None,
+                refusal: SupervisorRefusal | None = None) -> None:
         """The fail-closed path: no tasks at all.
 
         A Supervisor that cannot be parsed plans nothing. The alternative — a
@@ -679,6 +777,8 @@ class BaseSupervisor:
             output_tokens=getattr(usage, "output_tokens", 0) or 0,
             model=self.model, failed=True, failure=reason, failure_kind=failure_kind,
             prompt_chars=None if prompt is None else prompt_chars(prompt),
+            refusal_code=None if refusal is None else refusal.code,
+            refused=(None, None) if refusal is None else refusal.refused,
             # D69-NC-7 (plan items 189-191): what the call reported, when the usage carries it
             **(usage.call_facts() if callable(getattr(usage, "call_facts", None)) else {}),
         ))

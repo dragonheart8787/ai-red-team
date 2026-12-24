@@ -752,14 +752,13 @@ def test_C6_the_footer_says_how_many_registered_targets_each_plan_had(tmp_path):
 
 def test_C7_the_digests_of_every_optional_set_are_what_they_were():
     _new()
-    for names, worker, supervisor in (
-            ((), t2.WORKER_OFF, t2.SUPERVISOR_OFF),
-            (("dns.resolve",), t2.WORKER_DNS, t2.SUPERVISOR_DNS),
-            (("web.get",), t2.WORKER_WEB, t2.SUPERVISOR_WEB),
-            (("dns.resolve", "web.get"), t2.WORKER_BOTH, t2.SUPERVISOR_BOTH),
-            (("web.get", "http.fingerprint"), t3.WORKER_PAIR, t3.SUPERVISOR_PAIR),
-            (OPTIONAL, t3.WORKER_ALL, t3.SUPERVISOR_ALL)):
-        assert t2._digests(names) == (worker, supervisor, t2.REVIEWER), names
+    # The constants of T1, T2 and T3 with an action on are superseded by plan item 287's table
+    # (D69-DISCLOSE); with none on they are what they were.
+    from tests.test_d69_disclose import ON
+    assert t2._digests(()) == (t2.WORKER_OFF, t2.SUPERVISOR_OFF, t2.REVIEWER)
+    assert len(ON) == 5 and OPTIONAL in ON
+    for names, pair in ON.items():
+        assert t2._digests(names) == (*pair, t2.REVIEWER), names
 
 
 @pytest.mark.parametrize("shadow", ["D69_SHADOW_RECORDS", "D69_SHADOW2_RECORDS", *EARLIER])

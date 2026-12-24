@@ -76,6 +76,10 @@ class PlanResult:
     created: tuple[PlannedTask, ...] = ()
     failure: str | None = None
     exact_targets: int | None = None
+    #: For the record, not the loop (plan item 287): how many tasks the reply held, None without a
+    #: usable one; and the closed code of a reply that was refused whole.
+    returned: int | None = None
+    refusal_code: str | None = None
 
 
 @dataclass(frozen=True)

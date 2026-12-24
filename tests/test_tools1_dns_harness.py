@@ -422,7 +422,9 @@ def test_S2_off_nothing_a_model_is_given_changes():
 
 def test_S3_on_the_digests_are_the_ones_computed_before_the_change():
     _new()
-    assert _digests(DNS) == (WORKER_ON, SUPERVISOR_ON, REVIEWER)
+    # the block's WORKER_ON and SUPERVISOR_ON are superseded by plan item 287's table (D69-DISCLOSE)
+    from tests.test_d69_disclose import ON
+    assert _digests(DNS) == (*ON[("dns.resolve",)], REVIEWER)
 
 
 def _refused_to_start(optional, capsys):

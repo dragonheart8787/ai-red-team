@@ -42,8 +42,10 @@ A refusal is **counted, not retried**: the caller records it and moves on. It ne
 the role again with the same inputs, because a role that returned an action outside the
 list once has no new information that would make the second answer better, and a retry
 loop is how a quiet refusal becomes a busy one. What a refusal records is a reason code
-from :data:`REASON_CODES` and nothing else: no model-produced string reaches a refusal
-record, so none can reach a prompt or a ``result_summary`` through one.
+from :data:`REASON_CODES`, the action and the target type, each from a closed set and ``other`` for
+anything else (D69-DISCLOSE, plan item 287): no model-produced string reaches a refusal record, so
+none can reach a prompt or a ``result_summary`` through one. The counter also keeps the replies a
+role refused by its own rules, with their closed codes, apart from the checks' refusals.
 """
 
 from __future__ import annotations
@@ -53,9 +55,14 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from agents.llm.supervisor_base import SUPERVISOR_REFUSAL_CODES
 from agents.llm.worker_base import (
+    ACTION_TARGET_TYPES,
     HTTP_FINGERPRINT,
+    REFUSAL_OTHER,
+    TARGET_TYPES,
     WEB_REQUEST_ACTIONS,
+    WORKER_REFUSAL_CODES,
     ScopeCandidate,
     web_path_accepted,
 )
@@ -68,9 +75,9 @@ ALLOWED_ACTIONS: tuple[str, ...] = ("network.scan", "network.recon")
 #: plan item 269). None is on by default. Not configuration either: what a registration may name.
 OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve", "web.get", "http.fingerprint")
 #: The target types an optional action is offered for; any other is refused. web.get takes no
-#: ``fqdn``: what the egress proxy would resolve a name to is not verified (plan item 274).
-OPTIONAL_TARGET_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {"dns.resolve": ("fqdn",), "web.get": ("ip",), "http.fingerprint": ("ip",)})
+#: ``fqdn``: what the egress proxy would resolve a name to is not verified (plan item 274). Defined
+#: once, in ``worker_base``, for this check and for what a role is shown (plan item 287).
+OPTIONAL_TARGET_TYPES: Mapping[str, tuple[str, ...]] = ACTION_TARGET_TYPES
 #: The scope-object types an optional action is offered on. web.get's target-side network comes from
 #: a cidr scope object (``control_plane.scheduler.allowlist.derive_block``).
 OPTIONAL_SCOPE_TYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
@@ -83,6 +90,11 @@ SOURCE_EVIDENCE_KEY = "source_evidence_id"
 SIDE_TASK = "task"
 SIDE_PROPOSAL = "proposal"
 SIDES: tuple[str, ...] = (SIDE_TASK, SIDE_PROPOSAL)
+#: A whole reply of the Supervisor's (plan item 287): not a check of this module's.
+SIDE_PLAN = "plan"
+#: The codes of a reply its role refused by its own rules, by side; ``other`` for anything else.
+REPLY_CODES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {SIDE_PLAN: SUPERVISOR_REFUSAL_CODES, SIDE_PROPOSAL: WORKER_REFUSAL_CODES})
 
 #: The closed vocabulary of refusal reasons. A record carries one of these, never text a
 #: model wrote.
@@ -137,6 +149,26 @@ class ActionCheck:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class Refusal:
+    """One refusal as the record and the Supervisor get it: closed values, and the engagement."""
+
+    engagement_id: str | None
+    side: str
+    action: str
+    target_type: str
+    reason: str
+
+
+def _one_of(value: object, closed: tuple[str, ...]) -> str:
+    return value if isinstance(value, str) and value in closed else REFUSAL_OTHER
+
+
+def _type_of(target: object) -> object:
+    identity = target.get("logical_identity") if isinstance(target, Mapping) else None
+    return identity.get("type") if isinstance(identity, Mapping) else None
+
+
 class RefusalCounter:
     """Counts refusals, one entry each, by side and reason code.
 
@@ -156,6 +188,15 @@ class RefusalCounter:
         self.optional = optional
         self.web_ports = web_ports
         self._entries: list[tuple[str, str]] = []
+        self._facts: list[Refusal] = []
+        #: The engagement being worked for, set by the adapter (plan item 287).
+        self.engagement_id: str | None = None
+        self._about: tuple[object, object] = (None, None)
+
+    def about(self, action: object, target: object) -> None:
+        """What the checks that follow are asked of (plan item 287): a refusal is recorded with its
+        action and its target's type. Whoever asks the checks says it, before the first."""
+        self._about = (action, _type_of(target))
 
     def record(self, *, side: str, reason: str) -> None:
         if side not in SIDES:
@@ -165,6 +206,22 @@ class RefusalCounter:
                 f"{reason!r} is not one of the closed refusal reasons {list(REASON_CODES)}"
             )
         self._entries.append((side, reason))
+        self._keep(side, reason, *self._about)
+
+    def record_reply(self, *, side: str, reason: object, action: object = None,
+                     target_type: object = None) -> None:
+        """A reply its role refused whole (plan item 287): in :meth:`facts`, and in neither
+        :meth:`entries` nor :attr:`total`, which count this module's checks."""
+        self._keep(side, _one_of(reason, REPLY_CODES[side]), action, target_type)
+
+    def _keep(self, side: str, reason: str, action: object, target_type: object) -> None:
+        self._facts.append(Refusal(
+            self.engagement_id, side, _one_of(action, (*ALLOWED_ACTIONS, *OPTIONAL_ACTIONS)),
+            _one_of(target_type, TARGET_TYPES), reason))
+
+    def facts(self) -> tuple[Refusal, ...]:
+        """Every refusal in the order it happened, the checks' and the replies' (plan item 287)."""
+        return tuple(self._facts)
 
     @property
     def total(self) -> int:
@@ -217,6 +274,8 @@ def candidates_from_scope_objects(
             value=scope_object.value,
             allowed_actions=actions,
             web_ports=web_ports if set(WEB_REQUEST_ACTIONS) & set(actions) else (),
+            target_types=tuple((action, OPTIONAL_TARGET_TYPES[action]) for action in actions
+                               if action in OPTIONAL_TARGET_TYPES),
         ))
     return tuple(offered)
 

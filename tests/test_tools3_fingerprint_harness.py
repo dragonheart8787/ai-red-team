@@ -275,18 +275,20 @@ def test_S1_the_sets_are_closed_and_every_default_is_off():
 
 def test_S2_without_it_nothing_a_model_is_given_changes():
     _new()
-    for names, worker, supervisor in (
-            ((), t2.WORKER_OFF, t2.SUPERVISOR_OFF),
-            (("dns.resolve",), t2.WORKER_DNS, t2.SUPERVISOR_DNS),
-            (("web.get",), t2.WORKER_WEB, t2.SUPERVISOR_WEB),
-            (("dns.resolve", "web.get"), t2.WORKER_BOTH, t2.SUPERVISOR_BOTH)):
-        assert t2._digests(names) == (worker, supervisor, t2.REVIEWER), names
+    # T2's pairs with an action on are superseded by plan item 287's table (D69-DISCLOSE)
+    from tests.test_d69_disclose import ON
+    assert t2._digests(()) == (t2.WORKER_OFF, t2.SUPERVISOR_OFF, t2.REVIEWER)
+    for names in (("dns.resolve",), ("web.get",), ("dns.resolve", "web.get")):
+        assert t2._digests(names) == (*ON[names], t2.REVIEWER), names
 
 
 def test_S3_the_digests_with_it_are_the_registered_ones():
     _new()
-    assert t2._digests(PAIR) == (WORKER_PAIR, SUPERVISOR_PAIR, t2.REVIEWER)
-    assert t2._digests(NAMES) == (WORKER_ALL, SUPERVISOR_ALL, t2.REVIEWER)
+    # the block's WORKER_PAIR, SUPERVISOR_PAIR, WORKER_ALL and SUPERVISOR_ALL are superseded by plan
+    # item 287's table (D69-DISCLOSE)
+    from tests.test_d69_disclose import ON
+    for names in (PAIR, NAMES):
+        assert t2._digests(names) == (*ON[names], t2.REVIEWER), names
 
 
 @pytest.mark.parametrize("names", [(FP,), ("dns.resolve", FP)], ids=["alone", "dns"])

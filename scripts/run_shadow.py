@@ -936,6 +936,12 @@ class Record:
     another record's). A failed Worker call has ``refusal_code``, one of the Worker's closed codes,
     ``other``, or null when there was no reply to refuse. A call that says so has
     ``prompt_chars``, two numbers. The footer has ``exact_targets``, one number for each plan.
+
+    Since plan item 287, in the same format: a plan line has ``returned``, ``accepted`` and
+    ``refused``, how many tasks the reply held and what became of them (null when there was no
+    usable reply), and ``refusal_code``, why a reply was refused whole; a refusal line has its
+    ``round``, ``action`` and ``target_type``, closed values, and there is one for a refused reply
+    of either role too. A record without these fields is an older one: nothing is said by it.
     """
 
     def __init__(self, path: Path) -> None:
@@ -972,8 +978,10 @@ class Record:
     def on_banner(self, facts: Mapping[str, object]) -> None:
         self._write({"line": "banner", "facts": dict(facts)})
 
-    def on_refusal(self, side: str, reason: str) -> None:
-        self._write({"line": "refusal", "side": side, "reason": reason})
+    def on_refusal(self, side: str, reason: str, round_: int, action: str,
+                   target_type: str) -> None:
+        self._write({"line": "refusal", "side": side, "reason": reason, "round": int(round_),
+                     "action": action, "target_type": target_type})
 
     def on_call(self, role: str, call: object) -> None:
         if isinstance(call, AuthRefusedCall):           # D69-NC-6 (plan items 182-184): no "call"
@@ -1008,6 +1016,10 @@ class Record:
         self.exact_targets.append(getattr(result, "exact_targets", None))
         self._write({"line": "plan", "round": int(round_), "engagement_id": str(engagement_id),
                      "failure": _identifier(result.failure),
+                     "returned": result.returned, "accepted": len(result.created),
+                     "refused": (None if result.returned is None
+                                 else result.returned - len(result.created)),
+                     "refusal_code": _identifier(result.refusal_code),
                      "tasks": [{"task_id": str(task.task_id), "action": task.action,
                                 **self._paths.named(task.target, task.path),
                                 "scope_object_id": task.scope_object_id}

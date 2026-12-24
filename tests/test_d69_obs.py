@@ -483,7 +483,9 @@ def test_O11_the_record_has_no_free_text_and_only_the_registered_keys(db_availab
     _, _, raw, _ = _scenario(name)
     for sentinel in SENTINELS:
         assert sentinel.encode() not in raw, sentinel
-    keys = {"plan": PLAN_KEYS, "work": WORK_KEYS, "proposal": PROPOSAL_KEYS,
+    # plan item 287: the block's PLAN_KEYS and four more, three numbers and a closed code
+    added = {"returned", "accepted", "refused", "refusal_code"}
+    keys = {"plan": PLAN_KEYS | added, "work": WORK_KEYS, "proposal": PROPOSAL_KEYS,
             "task_end": TASK_END_KEYS,
             # plan item 281: one number for each plan
             "footer": FOOTER_OLD | FOOTER_ADDED | {"exact_targets"}}
