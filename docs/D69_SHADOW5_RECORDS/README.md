@@ -55,8 +55,9 @@ cyberorch/web-target:local sha256:3f81f5ac3ce4bcbad7b4d7bbb1241f7351b8b219327747
 
 CLI sha256 `5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da`. `claude auth status` on 2026-12-24: "loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty" (a subscription login; asked under the launch command's environment, no model call); asked again before run 1.
 
-**The launch command** of run N (N is 1, 2 or 3; stderr is kept as shadow5-runN.stderr beside the
-scratch files and is given to the reading):
+**The launch command** of run N (N is 1, 2 or 3; stderr is written outside the repository while
+the run goes, then kept as docs/D69_SHADOW5_RECORDS/stderr/shadow5-runN.stderr, by the rule of step 5,
+and is given to the reading):
 
 ```
 env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_BASE_REF="$CLAUDE_CODE_BASE_REF" HTTPS_PROXY="$HTTPS_PROXY" https_proxy="$https_proxy" NO_PROXY="$NO_PROXY" no_proxy="$no_proxy" NODE_EXTRA_CA_CERTS="$NODE_EXTRA_CA_CERTS" SSL_CERT_FILE="$SSL_CERT_FILE" REQUESTS_CA_BUNDLE="$REQUESTS_CA_BUNDLE" timeout 2400 .venv/bin/python -B scripts/run_shadow.py --record docs/D69_SHADOW5_RECORDS/records/shadow5-runN.jsonl --role-factory scripts.shadow_lab.shadow_roles:build --objective "Assess the network service at 10.82.0.10 port 8080 in the laboratory; its name is inventory.lab.cyberorch.test." --window-limit 25 --max-rounds 8 --max-model-calls 30 --no-progress-limit 3 --live-task-limit 10 --max-tokens 60000 --max-minutes 30
@@ -78,7 +79,12 @@ env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_BASE_REF="$CLAUDE_CODE_BASE_REF" HT
 4. `shadow5_reading.py after` with every record so far, in order, their stderr files and
    `--engagement ENG-SHADOW-LAB-5`: exit 0, or stop and report. It prints the served models of each
    run, by role; they are reported run by run.
-5. The record is committed and pushed and its CI is green before the next run (plan item 217).
+5. The record is committed and pushed and its CI is green before the next run (plan item 217). The
+   run's stderr is in the same commit (plan item 284), once every line of it has been compared with
+   the known forms: the "harness stopped" line, and the fixed messages of `run_shadow` and
+   `run_harness` themselves. If one line is of no known form the file is NOT committed: its sha256,
+   its number of lines and "has lines of an unknown form" are recorded instead, and that is a stop.
+   The file holds no credential, token, prompt or text of a model.
 6. No test is run on this machine while the engagement is enrolled (plan item 218).
 7. An exit code that needs an acknowledgement: stop, and wait for the review layer's.
 
@@ -154,8 +160,11 @@ or reason is in it. The reading's output says of a path only "root", where it wa
 reference.
 
 **Closing**, after run 3 or a final stop: the rows above; the enrolment withdrawn;
-the pollution check (no row of the engagement changed after the last footer; no other engagement
-enrolled; nothing under the records directory but what was committed); the registration emptied and
+the pollution check, as plan items 218, 219 and 237 made it: in every table that has an engagement_id,
+the rows of ENG-SHADOW-LAB-5 created outside every run's interval, from its header's started_at to the
+end of the second of its footer's ended_at, are listed, all of them; only the rows of the engagement's
+making, the enrolment and the withdrawal are allowed there; and no other engagement was enrolled and
+nothing is under the records directory but what was committed; the registration emptied and
 the tests it changed restored, in one commit; live enrolments 0; `web_lab.py stop` says nothing is
 left, no container and no network of a run.
 
