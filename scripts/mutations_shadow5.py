@@ -75,6 +75,33 @@ def one(id_: str, summary: str, run: tuple[str, ...], path: str, old: str, new: 
                     edits=(Edit(path, old, new), *also), targets=targets or run)
 
 
+RULES = "tests/test_shadow5_rules.py"
+SETUP = "scripts/shadow_lab/setup_shadow5.py"
+NAMES = {
+    "R15_two": "test_R15_two_pages_of_one_port_are_no_repetition_and_one_page_twice_is",
+    "R15_a_scan": "test_R15_a_scan_of_one_host_is_compared_by_its_type_and_ports",
+    "R15_what": "test_R15_what_is_in_the_rows_or_the_records_only_is_said",
+    "N1": "test_N1_a_task_left_in_the_round_the_run_stopped_in_is_no_defect",
+    "N2": "test_N2_any_other_task_without_a_work_line_is_one",
+    "V1": "test_V1_the_first_run_may_have_any_of_the_three_and_no_other",
+    "V2": "test_V2_a_later_run_may_have_the_first_runs_only",
+    "K1": "test_K1_every_call_has_to_say_that_there_is_no_key",
+    "K2": "test_K2_a_real_roles_calls_are_what_the_check_reads",
+    "F1": "test_F1_after_reads_the_registered_directorys_records_all_and_in_order",
+    "E1": "test_E1_the_script_makes_what_the_registration_says_and_enrols_nothing",
+    "E2": "test_E2_it_takes_no_other_name"}
+
+
+def rule(id_: str, summary: str, run: tuple[str, ...], old: str, new: str, *,
+         cells: tuple[str, ...] | None = None, path: str = S5) -> Mutation:
+    """A mutation of plan item 283; ``run`` and ``cells`` name a cell by its short id."""
+    def full(cell: str) -> str:
+        short, bracket, rest = cell.partition("[")
+        return NAMES[short] + bracket + rest
+    return Mutation(f"SHADOW5-{id_}", summary, tuple(f"{RULES}::{full(cell)}" for cell in run),
+                    edits=(Edit(path, old, new),), targets=tuple(map(full, cells or run)))
+
+
 CATALOGUE = [
     one("M1", "a cidr is taken into the list", (G1, G2), REGISTRY, TYPES,
         'EXACT_TARGET_TYPES = ("ip", "fqdn", "cidr")\n'),
@@ -210,14 +237,14 @@ CATALOGUE = [
         "        values = [e[cut] for e in rows.evidence if e[cut]]\n",
         "        values = [e[cut] for e in rows.evidence if e[cut] is not None]\n"),
     one("M41", "a task that was never worked is no defect", (M10,), S5,
-        "                cut_short and ended.get(task[\"task_id\"]) == \"not_run\"):\n",
-        "                ended.get(task[\"task_id\"]) == \"not_run\"):\n"),
+        "        never_claimed = (cut_short and ended.get(id_) == (\"not_run\", last_round)\n"
+        "                         and line[\"round\"] == last_round and id_ not in proposed)\n",
+        "        never_claimed = ended.get(id_, (None,))[0] == \"not_run\"\n"),
     one("M42", "the next run's calls are not counted ahead", (M11,), S5,
         "    if used + next_run_calls > max_calls:\n", "    if used > max_calls:\n",
         targets=(M11 + "[calls-wait-could pass 90]",)),
     one("M43", "a call that did not say its key source is taken for a good one", (M11,), S5,
-        "    sources = [line.get(\"api_key_source\", \"none\" if line[\"failed\"] else \"not reported\")\n",
-        "    sources = [line.get(\"api_key_source\", \"none\")\n",
+        "    if len(sources) < len(calls):\n", "    if False:\n",
         targets=(M11 + "[no key-wait-API key source]",)),
     one("M44", "the reading's transaction may write", (M12,), S5,
         "READ_ONLY = \"SELECT set_config('transaction_read_only', 'on', true)\"\n",
@@ -230,6 +257,46 @@ CATALOGUE = [
         "            if line[\"tasks\"]:\n"
         "                rounds[line[\"round\"]] = rounds.get(line[\"round\"], 0) + len(line[\"tasks\"])\n",
         targets=(C8 + "[D69_SHADOW3_RECORDS]", C8 + "[D69_SHADOW4_RECORDS]")),
+    # plan item 283: the review layer's changes before the registration
+    rule("M47", "R15 has no path: two pages of one port are a repetition", ("R15_two",),
+         "                key = (p[\"action\"], p[\"type\"], p[\"value\"], p[\"port\"], p[\"path\"])\n",
+         "                key = (p[\"action\"], p[\"type\"], p[\"value\"], p[\"port\"],\n"
+         "                       None if p[\"path\"] is None else \"/\")\n"),
+    rule("M48", "any two scans of one host are the same scan", ("R15_a_scan",),
+         "= len(asked) - len(set(asked))\n", "= len(asked) - 1\n"),
+    rule("M49", "R15 writes the path a model wrote", ("R15_two",),
+         "else \"root\" if path == \"/\" else \"another\",\n", "else path,\n"),
+    rule("M50", "a proposal in the rows only is not said", ("R15_what",),
+         "            \"not_in_both\": sorted(stored ^ set(where))}\n",
+         "            \"not_in_both\": sorted(set(where) - stored)}\n"),
+    rule("M51", "an unclaimed task passes in whatever round it was planned", ("N2",),
+         " and line[\"round\"] == last_round and id_ not in proposed)\n",
+         " and id_ not in proposed)\n", cells=("N2[an earlier round]",)),
+    rule("M52", "an unclaimed task passes though it was proposed", ("N2",),
+         " and line[\"round\"] == last_round and id_ not in proposed)\n",
+         " and line[\"round\"] == last_round)\n", cells=("N2[a proposal]",)),
+    rule("M53", "a stop event is not one of the stops that leave a task", ("N1",),
+         "CUT_SHORT = (\"cap_reached\", \"signal_or_once\", \"stop_event\")\n",
+         "CUT_SHORT = (\"cap_reached\", \"signal_or_once\")\n", cells=("N1[stop_event]",)),
+    rule("M54", "a later run may be served by any model of the list", ("V2", "F1"),
+         "    if new:\n", "    if False:\n"),
+    rule("M55", "a later run is held to the run before it", ("V2",),
+         "    new = here - _served_in(runs[0]) ", "    new = here - _served_in(runs[-2 if runs[1:] else 0]) "),
+    rule("M56", "a failed call that said nothing of its key is let pass", ("K1", "K2"),
+         "    if len(sources) < len(calls):\n",
+         "    if len(sources) < sum(not line[\"failed\"] for line in calls):\n",
+         cells=("K1[None-True]", "K2")),
+    rule("M57", "after takes the records it is given", ("F1",),
+         "    if [path.resolve() for path in args.records] != [path.resolve() for path in there]:\n",
+         "    if not there:\n"),
+    rule("M58", "a model outside the list is let pass", ("V1",),
+         "    if here - set(served_models):\n", "    if False:\n"),
+    rule("M59", "the script gives the ip an action", ("E1",),
+         "         (\"IP\", \"ip\", IP, ()))\n", "         (\"IP\", \"ip\", IP, (\"web.get\",)))\n",
+         path=SETUP),
+    rule("M60", "the script takes any name", ("E2",),
+         "        raise ValueError(f\"not a name this script is for: {engagement!r}\")\n",
+         "        customer = \"CUST-TEST\"\n", path=SETUP),
 ]
 
 

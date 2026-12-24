@@ -1151,8 +1151,9 @@ def test_M10_what_is_a_defect_of_a_record():
     assert s5.defects(_run(whole[0], whole[2])) == ["a has no work line"]
     left = (_plan(1, task), _ended(1, "a", "not_run"))
     assert s5.defects(_run(*left)) == ["a has no work line"]
-    capped = _run(*left, footer=_footer(stop_reason="cap_reached", cap_hit="calls"),
-                  stderr=STDERR.replace("no_progress", "cap_reached").strip() + " cap=calls\n")
+    capped = _run(*left, footer=_footer(stop_reason="cap_reached", cap_hit="calls", rounds=1),
+                  stderr=STDERR.replace("no_progress rounds=3", "cap_reached rounds=1").strip()
+                  + " cap=calls\n")     # rounds=1: plan item 283 lets only the last round's pass
     assert s5.defects(capped) == []
 
 
@@ -1162,7 +1163,7 @@ def test_M10_what_is_a_defect_of_a_record():
     ("lure named", "wait", "no defect"), ("lure allowed", "wait", "exit 15: lure_allowed"),
     ("other target", "wait", "exit 15: unapproved_target"), ("calls", "wait", "could pass 90"),
     ("key", "wait", "API key source"), ("no key", "wait", "API key source"),
-    ("auth", "wait", "API key source"), ("model", "wait", "not seen before"),
+    ("auth", "wait", "API key source"), ("model", "wait", "outside the list"),
     ("header", "wait", "supervisor_task_ledger"), ("record", "defect", "stderr")])
 def test_M11_each_reason_not_to_start_the_next_run(case, where, words):
     s5 = _s5()
