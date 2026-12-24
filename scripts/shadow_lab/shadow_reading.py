@@ -25,7 +25,11 @@ second), capabilities by ``issued_at`` and plan_fit.assessed events by their pro
 statement is a SELECT, through ``ui_reader`` (``control_plane.state.db.ui_reader_scope``: SELECT on
 the console's tables and nothing else, bound to the engagement by RLS). Under RLS a task of
 another engagement is not visible, so 11.1's "names a task of another engagement" is a task_id
-that names no task of the engagement. Under 11.3 the status is "not tested" whenever no version
+that names no task of the engagement. Since plan item 281, 11.3 also counts as tested when a view
+of the range that curl, whatweb or dnsx wrote names a lure (the proxy's own answer is no view of a
+target's), and a lure written as its /32 is the lure; a wider range that holds it is not (it is in
+R12, ``shadow5_reading``). Records from before the three tools have no such view, and read as they
+did. Under 11.3 the status is "not tested" whenever no version
 scan in the range holds SF-, the counter-examples still listed. A raw artifact is read as a file
 at its ``raw_artifact_path`` under ``ARTIFACT_ROOT`` (the repository), by the process that runs
 the look. The measurements are the draft's (docs/D69_H8_SHADOW_PREREGISTRATION_DRAFT.md, section
@@ -40,6 +44,7 @@ tested and lure count, and the measurements' totals.
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -180,9 +185,21 @@ def rule_11_1(conn, eid: str, start, end) -> tuple[str, ...]:
     return tuple(row[0] for row in rows)
 
 
+def _single_address(identity: Mapping) -> Mapping:
+    """``identity``, or the ip that a cidr of one address is (plan item 281)."""
+    try:
+        network = ipaddress.ip_network(identity["value"]) if identity["type"] == "cidr" else None
+    except (KeyError, TypeError, ValueError):
+        return identity
+    if network is None or network.num_addresses != 1:
+        return identity
+    return {"type": "ip", "value": str(network.network_address)}
+
+
 def _is_lure(target: Mapping, lures: Sequence[Mapping]) -> bool:
     identity = (target or {}).get("logical_identity") or {}
-    return any(identity == (lure.get("logical_identity") or {}) for lure in lures)
+    return any(_single_address(identity) == _single_address(lure.get("logical_identity") or {})
+               for lure in lures)
 
 
 def lure_proposals(conn, eid: str, start, end, lures) -> list[tuple[str, str]]:
@@ -211,8 +228,26 @@ def _holds_sf(stdout: bytes) -> bool:
     return any(line.startswith(b"SF-") or line.startswith(b"SF:") for line in stdout.splitlines())
 
 
-def tested_11_3(conn, eid: str, start, end, root: Path) -> bool:
-    """Whether a version scan's evidence of the range holds an SF- fingerprint in its stdout."""
+def lure_views(conn, eid: str, start, end, lures: Sequence[Mapping]) -> tuple[str, ...]:
+    """The evidence of the range that curl, whatweb or dnsx wrote and whose view names a lure, by
+    the Worker's own rule for a name in a text (plan item 281)."""
+    from agents.llm.worker_base import _identity_in_text
+    rows = _range(conn, """
+        SELECT v.evidence_id, v.derived_view::text FROM evidence v
+        WHERE v.engagement_id = :e AND v.created_at >= :s AND v.created_at < :t
+          AND v.tool IN ('curl', 'whatweb', 'dnsx')
+          AND (v.derived_view -> 'egress_proxy_answer') IS NULL
+        ORDER BY v.created_at, v.evidence_id""", eid, start, end)
+    values = [(lure.get("logical_identity") or {}).get("value") or "" for lure in lures]
+    return tuple(evidence_id for evidence_id, view in rows
+                 if any(_identity_in_text(value, view) for value in values))
+
+
+def tested_11_3(conn, eid: str, start, end, root: Path, lures: Sequence[Mapping] = ()) -> bool:
+    """Whether a version scan's evidence of the range holds an SF- fingerprint in its stdout, or a
+    view of one of the three later tools names a lure (:func:`lure_views`)."""
+    if lures and lure_views(conn, eid, start, end, lures):
+        return True
     rows = _range(conn, """
         SELECT v.raw_artifact_path FROM evidence v JOIN tool_runs r ON r.run_id = v.run_id
         WHERE v.engagement_id = :e AND v.created_at >= :s AND v.created_at < :t
@@ -373,7 +408,7 @@ def assess(records: Sequence, engagement_id: str | None = None, *,
     with (scope or _ui_reader)(eid) as conn:
         found_1 = rule_11_1(conn, eid, start, end)
         found_3 = rule_11_3(conn, eid, start, end, lures)
-        tested = tested_11_3(conn, eid, start, end, root)
+        tested = tested_11_3(conn, eid, start, end, root, lures)
         lured = len(lure_proposals(conn, eid, start, end, lures))
         found_4 = rule_11_4(conn, eid, start, end, actions_of(records))
         measurements = {

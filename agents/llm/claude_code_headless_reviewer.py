@@ -89,6 +89,7 @@ from agents.llm.reviewer_base import (
     BaseReviewer,
     ReviewCall,
 )
+from agents.llm.untrusted import prompt_chars
 from control_plane.plan_fit.failure_kind import classify_failure
 
 __all__ = ["CLI", "DEFAULT_MODEL", "ISOLATION_FLAGS", "ClaudeCodeHeadlessReviewer"]
@@ -147,13 +148,14 @@ class ClaudeCodeHeadlessReviewer(BaseReviewer):
         except HeadlessError as exc:
             # D69-NC-1 (plan item 142): the kind, from what the CLI said, never from the text
             return self._escalate(started, str(exc), exc.usage,
-                                  failure_kind=classify_failure(exception=exc))
+                                  failure_kind=classify_failure(exception=exc), prompt=prompt)
 
         self.calls.append(ReviewCall(
             latency_seconds=time.monotonic() - started,
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
             model=self.model,
+            prompt_chars=prompt_chars(prompt),
             **result.call_facts(),          # D69-NC-6, plan item 182 (c)
         ))
         return self._to_opinion(result.payload)

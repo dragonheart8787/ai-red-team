@@ -61,7 +61,6 @@ from control_plane.api.function_api import (
     propose_action,
     query_state,
 )
-from control_plane.canonicalizer.target import CanonicalizationError, normalize_target
 from control_plane.orchestrator.engagement import get_engagement
 from control_plane.orchestrator.run_proxy import RunProxy
 from control_plane.policy.layers import load_effective_policy
@@ -77,7 +76,8 @@ from harness.optional_actions import (
     problems,
 )
 from harness.ports import LiveTask, PlannedTask, PlanResult, WorkResult
-from harness.registry_view import candidates_from_registry
+from harness.record_target import split_target
+from harness.registry_view import candidates_from_registry, exact_targets_from_registry
 from harness.round_snapshot import RoundSnapshot, build_state_summary, take_round_snapshot
 from harness.source_evidence import source_of
 from harness.task_ledger import ledger_of
@@ -101,11 +101,13 @@ class LiveTasksNotReadable(RuntimeError):
 
 @dataclass(frozen=True)
 class LoopSnapshot:
-    """What ``take_snapshot`` hands back: one round's evidence and the candidates read with it."""
+    """What ``take_snapshot`` hands back: one round's evidence, the candidates read with it and the
+    registered exact targets (plan item 281), which no role is shown."""
 
     engagement_id: str
     round: RoundSnapshot
     candidates: tuple[ScopeCandidate, ...]
+    exact_targets: tuple[tuple[str, str], ...] = ()
 
 
 def _positive_int(name: str, value: object) -> int:
@@ -213,8 +215,9 @@ class LoopAdapter:
             if self._optional.names:                    # D69-TOOLS T1, plan item 269
                 candidates = candidates_from_registry(conn, optional=self._optional.names,
                                                       web_ports=self._optional.web_ports)
+            exact_targets = exact_targets_from_registry(conn)           # plan item 281
         return LoopSnapshot(engagement_id=engagement_id, round=round_snapshot,
-                            candidates=candidates)
+                            candidates=candidates, exact_targets=exact_targets)
 
     # -- 5. plan ------------------------------------------------------------------------------
 
@@ -235,7 +238,7 @@ class LoopAdapter:
             self._tasks[created.task_id] = created.task
         return PlanResult(
             created=tuple(_planned(c.task_id, c.task) for c in outcome.created),
-            failure=outcome.failure)
+            failure=outcome.failure, exact_targets=len(snap.exact_targets))
 
     # -- 6. claim -----------------------------------------------------------------------------
 
@@ -252,9 +255,15 @@ class LoopAdapter:
             raise LookupError(f"task {task_id} was not planned by this adapter")
         calls = getattr(self._worker, "calls", None)
         before = len(calls) if isinstance(calls, list) else None
-        proposal = self._worker.propose(
-            task=task, candidates=snap.candidates,
-            observations=snap.round.observations_for_task(), task_id=task_id)
+        if isinstance(self._worker, BaseWorker):        # plan item 281: for its discovery only
+            self._worker.exact_targets = snap.exact_targets
+        try:
+            proposal = self._worker.propose(
+                task=task, candidates=snap.candidates,
+                observations=snap.round.observations_for_task(), task_id=task_id)
+        finally:
+            if isinstance(self._worker, BaseWorker):
+                self._worker.exact_targets = ()
         if before is not None:               # D69-NC-9 (plan item 196): the task on the call
             for index in range(before, len(calls)):
                 if isinstance(calls[index], WorkerCall):
@@ -364,11 +373,8 @@ class LoopAdapter:
 
 def _planned(task_id: str, task: ProposedTask) -> PlannedTask:
     """A created task as the loop gets it: its id, and for the run's record (D69-OBS, plan item
-    233) its action, its normalized target (``None`` if the canonicalizer refuses it, which the
-    task source has already ruled out) and its scope object."""
-    try:
-        target = normalize_target(task.target).normalized
-    except (CanonicalizationError, TypeError, AttributeError):
-        target = None
+    233) its action, its target and the target's path apart (plan item 281; ``None`` if the
+    canonicalizer refuses it, which the task source has already ruled out) and its scope object."""
+    target, path = split_target(task.target)
     return PlannedTask(task_id=task_id, action=task.action, target=target,
-                       scope_object_id=task.scope_object_id)
+                       scope_object_id=task.scope_object_id, path=path)

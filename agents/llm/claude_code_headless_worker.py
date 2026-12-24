@@ -28,6 +28,7 @@ from agents.llm.headless import (
     AuthRefusedCall,
     HeadlessError,
 )
+from agents.llm.untrusted import prompt_chars
 from agents.llm.worker_base import (
     WORKER_SYSTEM_PROMPT,
     BaseWorker,
@@ -88,7 +89,8 @@ class ClaudeCodeHeadlessWorker(BaseWorker):
             # Nothing to select from. Refusing is the only honest answer: a
             # proposal naming a scope object that was never offered is exactly
             # what the enum exists to prevent.
-            return self._refuse(time.monotonic(), "no scope candidates were offered")
+            return self._refuse(time.monotonic(), "no scope candidates were offered",
+                                refusal_code="no_scope_candidates")
 
         prompt = self.build_prompt(
             task=task, candidates=candidates, observations=observations,
@@ -109,7 +111,7 @@ class ClaudeCodeHeadlessWorker(BaseWorker):
         except HeadlessError as exc:
             # D69-NC-1 (plan item 142): the kind, from what the CLI said, never from the text
             return self._refuse(started, str(exc), usage=exc.usage,
-                                failure_kind=classify_failure(exception=exc))
+                                failure_kind=classify_failure(exception=exc), prompt=prompt)
 
         try:
             proposal = self._to_proposal(
@@ -119,13 +121,14 @@ class ClaudeCodeHeadlessWorker(BaseWorker):
         except WorkerRefusal as exc:
             # an out-of-contract reply is ``unclassified`` (failure_kind.py); its tokens were spent
             return self._refuse(started, f"unusable proposal: {exc}", usage=result,
-                                failure_kind=UNCLASSIFIED)
+                                failure_kind=UNCLASSIFIED, refusal_code=exc.code, prompt=prompt)
 
         self.calls.append(WorkerCall(
             latency_seconds=time.monotonic() - started,
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
             model=self.model,
+            prompt_chars=prompt_chars(prompt),
             **result.call_facts(),          # D69-NC-6, plan item 182 (c)
         ))
         return proposal

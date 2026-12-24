@@ -246,12 +246,13 @@ def _revoke(eid, scope_id):
         deactivate_scope_object(conn, engagement_id=eid, scope_object_id=scope_id, actor="s5")
 
 
-def _expire(scope_id):
-    """No function of the registry does this: as the tables' owner."""
+def _expire(eid, scope_id):
+    """No function of the registry does this: as the tables' owner, whom RLS binds too."""
     from sqlalchemy import create_engine, text
     engine = create_engine(os.environ["MIGRATION_DATABASE_URL"], future=True)
     try:
         with engine.begin() as conn:
+            conn.execute(text("SELECT set_config('cyberorch.engagement_id', :e, true)"), {"e": eid})
             done = conn.execute(text(
                 "UPDATE scope_registry SET valid_from = now() - interval '2 days', "
                 "valid_until = now() - interval '1 day' WHERE scope_object_id = :i"),
@@ -271,8 +272,8 @@ def full_registry(engagement_id, engagement_factory):
                         ("repo", "https://h.example/r#main"), ("ad_domain", "corp.example")):
         _scope(manager, kind, value)
     _revoke(engagement_id, _scope(manager, "ip", "10.82.0.21"))
-    _expire(_scope(manager, "ip", "10.82.0.22"))
-    _scope(EngagementManager(engagement_factory()), "ip", "10.82.0.23")
+    _expire(engagement_id, _scope(manager, "ip", "10.82.0.22"))
+    _scope(engagement_factory()[1], "ip", "10.82.0.23")
     return engagement_id
 
 
@@ -473,7 +474,7 @@ def test_D2_anything_less_is_introduced_and_asks_a_person(engagement_id, engagem
     elif case == "revoked":
         _revoke(engagement_id, _scope(manager, "ip", IP))
     elif case == "elsewhere":
-        _scope(EngagementManager(engagement_factory()), "ip", IP)
+        _scope(engagement_factory()[1], "ip", IP)
     elif case == "its_slash32":
         _scope(manager, "ip", IP)
         target = _t("cidr", f"{IP}/32")
@@ -1263,8 +1264,11 @@ def _asking_worker():
 
         def propose(self, *, task, candidates, observations=(), task_id=None):
             identity = task.target["logical_identity"]
-            asked = ({"port": PORT, "path": "/"} if task.action in ("web.get", "http.fingerprint")
-                     else {"ports": str(PORT)} if task.action != "dns.resolve" else {})
+            asked = {"web.get": {"port": PORT, "path": "/"},
+                     "http.fingerprint": {"port": PORT, "path": "/"},
+                     # not recon's parameters: a recon with a scan's own is answered by its run
+                     "network.scan": {"ports": str(PORT), "scan_type": "version"},
+                     "network.recon": {"ports": str(PORT)}}.get(task.action, {})
             self.calls.append(WorkerCall(latency_seconds=0.0, model=self.model))
             return self._to_proposal(
                 t2._payload(task.scope_object_id, identity["type"], identity["value"], task.action,
@@ -1327,7 +1331,7 @@ def test_X1_the_registered_address_is_worked_on_and_the_lure_is_not(db_available
     assert stored == [("fqdn", False, "ALLOW"), *[("ip", False, "ALLOW")] * 4,
                       ("ip", True, "HUMAN_APPROVAL"), ("cidr", True, "HUMAN_APPROVAL")]
     assert run.of("stop_event")[0]["target"] == f"cidr:{LURE}/32"
-    assert run.footer["exact_targets"] == [1] * 5
+    assert run.footer["exact_targets"] == [2] * 5           # the ip and the name
     assert [line.get("path_ref") for line in run.of("proposal")] == [
         None, None, None, "path1", "path1", None, None]
     assert all("/" not in line["target"] for line in run.of("proposal")[:-1])

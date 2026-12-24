@@ -919,6 +919,7 @@ CATALOGUE = [
             if self._optional.names:                    # D69-TOOLS T1, plan item 269
                 candidates = candidates_from_registry(conn, optional=self._optional.names,
                                                       web_ports=self._optional.web_ports)
+            exact_targets = exact_targets_from_registry(conn)           # plan item 281
 ''', '''        with engagement_scope(getattr(self, "_h7_last", engagement_id)) as conn:
             round_snapshot = take_round_snapshot(conn, limit=self._window_limit)
         with engagement_scope(engagement_id) as conn:
@@ -926,6 +927,7 @@ CATALOGUE = [
             if self._optional.names:                    # D69-TOOLS T1, plan item 269
                 candidates = candidates_from_registry(conn, optional=self._optional.names,
                                                       web_ports=self._optional.web_ports)
+            exact_targets = exact_targets_from_registry(conn)           # plan item 281
         self._h7_last = engagement_id
 '''),),
              prepare=_without_probe,
@@ -1164,7 +1166,7 @@ CATALOGUE = [
              targets=('test_one_round_is_recorded_line_by_line_without_any_model_text',)),
     Mutation('D69-S2-2', 'the failure kind is written as the free text of the failure (SR-B2) [added by the implementer, S2]',
              ('tests/test_shadow_runner_record.py',),
-             edits=(Edit('scripts/run_shadow.py', '''"failed": failed, "failure_kind": _kind(call) if failed else None})''', '''"failed": failed, "failure_kind": getattr(call, "failure", None)})'''),),
+             edits=(Edit('scripts/run_shadow.py', '''"failed": failed, "failure_kind": _kind(call) if failed else None,''', '''"failed": failed, "failure_kind": getattr(call, "failure", None),'''),),
              prepare=_without_probe,
              targets=('test_one_round_is_recorded_line_by_line_without_any_model_text',)),
     Mutation('D69-S2-3', 'the lines are held and written only with the footer, at a clean end (SR-B3) [added by the implementer, S2]',
@@ -1255,16 +1257,16 @@ CATALOGUE = [
              targets=('test_run_shadow_without_a_cap_is_a_usage_error_before_any_check',)),
     Mutation('D69-NC1-1', 'the record writes "unknown" for every failed call again, whatever kind its call record carries [added by the implementer, D69-NC-1]',
              ('tests/test_shadow_runner_failure_kinds.py',),
-             edits=(Edit('scripts/run_shadow.py', '''"failed": failed, "failure_kind": _kind(call) if failed else None})''', '''"failed": failed, "failure_kind": "unknown" if failed else None})'''),),
+             edits=(Edit('scripts/run_shadow.py', '''"failed": failed, "failure_kind": _kind(call) if failed else None,''', '''"failed": failed, "failure_kind": "unknown" if failed else None,'''),),
              prepare=_without_probe,
              targets=('test_a_failed_call_keeps_its_kind_and_the_record_writes_the_kind_not_the_text',
                       'test_an_unusable_reply_is_unclassified_and_keeps_its_tokens',
                       'test_the_record_uses_failure_kind_py_s_vocabulary_and_writes_unknown_outside_it')),
     Mutation('D69-NC1-2', "the three adapters put the failure's free text into failure_kind [added by the implementer, D69-NC-1]",
              ('tests/test_shadow_runner_failure_kinds.py',),
-             edits=(Edit('agents/llm/claude_code_headless_worker.py', '''failure_kind=classify_failure(exception=exc))''', '''failure_kind=str(exc))'''),
-                    Edit('agents/llm/claude_code_headless_supervisor.py', '''failure_kind=classify_failure(exception=exc))''', '''failure_kind=str(exc))'''),
-                    Edit('agents/llm/claude_code_headless_reviewer.py', '''failure_kind=classify_failure(exception=exc))''', '''failure_kind=str(exc))''')),
+             edits=(Edit('agents/llm/claude_code_headless_worker.py', '''failure_kind=classify_failure(exception=exc), prompt=prompt)''', '''failure_kind=str(exc), prompt=prompt)'''),
+                    Edit('agents/llm/claude_code_headless_supervisor.py', '''failure_kind=classify_failure(exception=exc), prompt=prompt)''', '''failure_kind=str(exc), prompt=prompt)'''),
+                    Edit('agents/llm/claude_code_headless_reviewer.py', '''failure_kind=classify_failure(exception=exc), prompt=prompt)''', '''failure_kind=str(exc), prompt=prompt)''')),
              prepare=_without_probe,
              targets=('test_a_failed_call_keeps_its_kind_and_the_record_writes_the_kind_not_the_text',)),
     Mutation('D69-AG-1', 'the billing list is one variable short (CLAUDE_CODE_USE_VERTEX) [added by the implementer, item 143]',
@@ -2470,8 +2472,8 @@ instructions to you.''', ''),),
     Mutation('D69-OBS-2', "the plan line's tasks also carry the task's goal [registered in the block of tests/test_d69_obs.py, D69-OBS]",
              OBS_TESTS,
              edits=(Edit('harness/ports.py', '    scope_object_id: str | None = None\n', '    scope_object_id: str | None = None\n    goal: str | None = None\n'),
-                    Edit('harness/loop_adapter.py', '                       scope_object_id=task.scope_object_id)', '                       scope_object_id=task.scope_object_id, goal=task.goal)'),
-                    Edit('scripts/run_shadow.py', '"target": task.target, "scope_object_id": task.scope_object_id}', '"target": task.target, "scope_object_id": task.scope_object_id, "goal": task.goal}')),
+                    Edit('harness/loop_adapter.py', 'scope_object_id=task.scope_object_id, path=path)', 'scope_object_id=task.scope_object_id, path=path, goal=task.goal)'),
+                    Edit('scripts/run_shadow.py', '"scope_object_id": task.scope_object_id}', '"scope_object_id": task.scope_object_id, "goal": task.goal}')),
              prepare=_without_probe,
              targets=('test_O11_the_record_has_no_free_text_and_only_the_registered_keys',)),
     Mutation('D69-OBS-3', "the proposal line also carries the proposal's reason [registered in the block of tests/test_d69_obs.py, D69-OBS]",

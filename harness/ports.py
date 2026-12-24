@@ -52,12 +52,15 @@ class PlannedTask:
 
     D69-OBS (plan item 233): ``action``, ``target`` (the canonicalizer's normalized form) and
     ``scope_object_id`` are for the observer's record only; the loop does not read them, and any
-    of them may be None (``target`` is None when the canonicalizer refuses the task's target)."""
+    of them may be None (``target`` is None when the canonicalizer refuses the task's target).
+    Plan item 281: ``target`` has no path (``harness.record_target``); ``path`` is the target's,
+    which the record writes as a reference."""
 
     task_id: str
     action: str | None = None
     target: str | None = None
     scope_object_id: str | None = None
+    path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,11 +68,14 @@ class PlanResult:
     """What one planning call did: the tasks it created, or the one reason it created none.
 
     Corresponds to H4's ``PlanOutcome``; the loop uses the ids of ``created`` and whether
-    ``failure`` is ``None``, and nothing else.
+    ``failure`` is ``None``, and nothing else. ``exact_targets`` is for the observer's record only
+    (plan item 281): how many registered exact targets the round's snapshot held, None when the
+    ports do not say.
     """
 
     created: tuple[PlannedTask, ...] = ()
     failure: str | None = None
+    exact_targets: int | None = None
 
 
 @dataclass(frozen=True)

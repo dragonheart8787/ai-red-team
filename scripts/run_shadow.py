@@ -149,8 +149,12 @@ from agents.llm.headless import AuthRefusedCall  # noqa: E402
 from agents.llm.reviewer_base import OPINION_SCHEMA, BaseReviewer  # noqa: E402
 from agents.llm.reviewer_base import SYSTEM_PROMPT as REVIEWER_SYSTEM_PROMPT  # noqa: E402
 from agents.llm.supervisor_base import BaseSupervisor, plan_schema  # noqa: E402
-from agents.llm.worker_base import WORKER_SYSTEM_PROMPT, BaseWorker, proposal_schema  # noqa: E402
-from control_plane.canonicalizer.target import normalize_target  # noqa: E402
+from agents.llm.worker_base import (  # noqa: E402
+    WORKER_REFUSAL_CODES,
+    WORKER_SYSTEM_PROMPT,
+    BaseWorker,
+    proposal_schema,
+)
 from control_plane.plan_fit.failure_kind import FAILURE_KINDS  # noqa: E402
 from harness.action_allowlist import offered_actions  # noqa: E402
 from harness.banner_facts import digest  # noqa: E402
@@ -165,6 +169,7 @@ from harness.exit_codes import (  # noqa: E402
 )
 from harness.optional_actions import OFF, OptionalActions  # noqa: E402
 from harness.optional_actions import problems as optional_action_problems  # noqa: E402
+from harness.record_target import PathRefs, split_target  # noqa: E402
 from harness.result_summary import FAILURE_DEDUP_HIT, failure_token  # noqa: E402
 from harness.stop_events import StopEvent, StopEventCheck  # noqa: E402
 from scripts import run_harness  # noqa: E402
@@ -925,6 +930,12 @@ class Record:
     model wrote is written -- a Supervisor's ``assessment_note`` and the free text of a failure
     are not; the kind of a failure is its call record's ``failure_kind`` when that is one of
     ``FAILURE_KINDS`` (D69-NC-1, plan item 142), and ``unknown`` otherwise.
+
+    Format 2 (plan item 281): a target's path is not written; ``path_ref`` beside the target is its
+    reference (``harness.record_target.PathRefs``: the same in the whole record, and none of
+    another record's). A failed Worker call has ``refusal_code``, one of the Worker's closed codes,
+    ``other``, or null when there was no reply to refuse. A call that says so has
+    ``prompt_chars``, two numbers. The footer has ``exact_targets``, one number for each plan.
     """
 
     def __init__(self, path: Path) -> None:
@@ -943,6 +954,9 @@ class Record:
         #: written in the footer, ``None`` when the run did not get as far.
         self.rounds: int | None = None
         self.counters: dict[str, int] | None = None
+        self._paths = PathRefs()
+        #: How many registered exact targets each plan's snapshot held (plan item 281).
+        self.exact_targets: list[int | None] = []
         self._file = open(path, "x", encoding="utf-8")
 
     def _write(self, line: dict) -> None:
@@ -980,8 +994,10 @@ class Record:
                      "latency_seconds": float(getattr(call, "latency_seconds", 0.0)),
                      "input_tokens": int(getattr(call, "input_tokens", 0) or 0),
                      "output_tokens": int(getattr(call, "output_tokens", 0) or 0),
-                     **_call_facts(call),
-                     "failed": failed, "failure_kind": _kind(call) if failed else None})
+                     **_call_facts(call), **_prompt_chars(call),
+                     "failed": failed, "failure_kind": _kind(call) if failed else None,
+                     **({"refusal_code": _refusal_code(call)}
+                        if failed and role == "worker" else {})})
 
     def on_round(self, number: int, progress: bool) -> None:
         self._write({"line": "round", "round": number, "progress": bool(progress)})
@@ -989,10 +1005,12 @@ class Record:
     # D69-OBS (plan item 233): what each round planned, proposed and got; system fields only
 
     def on_plan(self, round_: int, engagement_id: str, result: object) -> None:
+        self.exact_targets.append(getattr(result, "exact_targets", None))
         self._write({"line": "plan", "round": int(round_), "engagement_id": str(engagement_id),
                      "failure": _identifier(result.failure),
                      "tasks": [{"task_id": str(task.task_id), "action": task.action,
-                                "target": task.target, "scope_object_id": task.scope_object_id}
+                                **self._paths.named(task.target, task.path),
+                                "scope_object_id": task.scope_object_id}
                                for task in result.created]})
 
     def on_work(self, round_: int, engagement_id: str, task_id: str, result: object) -> None:
@@ -1009,7 +1027,7 @@ class Record:
                      "engagement_id": str(engagement_id), "task_id": str(task_id),
                      "proposal_id": getattr(outcome, "proposal_id", None),
                      "action": str(getattr(proposal, "action", "")),
-                     "target": _normalized(getattr(proposal, "target", None)),
+                     **self._paths.named(*split_target(getattr(proposal, "target", None))),
                      "decision": str(getattr(outcome, "decision", "")),
                      "deny_reasons": _reasons(getattr(outcome, "deny_reasons", ())),
                      "approval_reasons": _reasons(getattr(outcome, "approval_reasons", ())),
@@ -1034,7 +1052,10 @@ class Record:
         self.token_use = None if token_use is None else {k: int(v) for k, v in token_use.items()}
 
     def stop_event(self, line: Mapping[str, object]) -> None:
-        self._write(dict(line))
+        # the event's target is <type>:<value>, and a url's value ends with its path
+        type_, _, value = str(line.get("target") or "").partition(":")
+        target = {"logical_identity": {"type": type_, "value": value}}
+        self._write({**line, **self._paths.named(*split_target(target))})
 
     def footer(self, code: int, *, loop_exit_code: int | None = None,
                stop_event: str | None = None) -> None:
@@ -1046,7 +1067,7 @@ class Record:
                      "cache_creation_tokens": self.cache_creation_tokens,
                      "num_turns": self.num_turns,
                      "rounds": self.rounds, "counters": self.counters,
-                     "ended_at": _now()})
+                     "exact_targets": self.exact_targets, "ended_at": _now()})
 
     def close(self) -> None:
         self._file.close()
@@ -1085,12 +1106,21 @@ def _reasons(values: object) -> list[str]:
     return [_identifier(value) or REASON_OTHER for value in (values or ())]
 
 
-def _normalized(target: object) -> str | None:
-    """The target in the canonicalizer's normalized form, ``None`` when it has none."""
-    try:
-        return normalize_target(target).normalized
-    except Exception:  # noqa: BLE001 - a target the canonicalizer refuses is written as null
-        return None
+def _refusal_code(call: object) -> str | None:
+    """Why the Worker's reply was refused (plan item 281): a code of the closed set, ``other`` for
+    anything else, None when the call failed before there was a reply."""
+    code = getattr(call, "refusal_code", None)
+    return code if code is None or code in WORKER_REFUSAL_CODES else REASON_OTHER
+
+
+def _prompt_chars(call: object) -> dict:
+    """A call line's ``prompt_chars`` (plan item 281): only for a call that says its prompt's
+    length; a scripted role's does not."""
+    chars = getattr(call, "prompt_chars", None)
+    if chars is None:
+        return {}
+    trusted, untrusted = chars
+    return {"prompt_chars": {"trusted": int(trusted), "untrusted": int(untrusted)}}
 
 
 def _kind(call: object) -> str:
@@ -1267,7 +1297,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     try:
         try:
             record.header({
-                "format": 1, "started_at": _now(), "auth_guard": "passed",
+                "format": 2, "started_at": _now(), "auth_guard": "passed",
                 "login": {"auth_method": login.get("authMethod"),
                           "api_provider": login.get("apiProvider")},
                 # the claude CLI's version (step 1c), not the banner's project ``cli_version``

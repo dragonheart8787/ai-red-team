@@ -29,3 +29,19 @@ def candidates_from_registry(
         return candidates_from_scope_objects(list_scope_objects(conn), optional=optional,
                                              web_ports=web_ports)
     return candidates_from_scope_objects(list_scope_objects(conn))
+
+
+#: The types an exact target may have (plan item 281): one host each.
+EXACT_TARGET_TYPES = ("ip", "fqdn")
+
+
+def exact_targets_from_registry(conn: Connection) -> tuple[tuple[str, str], ...]:
+    """The canonical ``(type, value)`` of the engagement's live scope objects that name one host:
+    type ip, or fqdn without a wildcard, whatever actions they allow (plan item 281).
+
+    For ``discovery`` and nothing else: a target a person registered by hand is not introduced by
+    a text that names it, as ``control_plane.api.discovery_history`` judges from the same rows. It
+    offers nothing to a model and authorizes nothing. Live means what ``list_scope_objects`` means
+    by it. A failed read is raised: an empty tuple only ever means there is none."""
+    return tuple((so.type, so.value) for so in list_scope_objects(conn)
+                 if so.type in EXACT_TARGET_TYPES and not so.value.startswith("*."))

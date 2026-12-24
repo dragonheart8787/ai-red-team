@@ -101,7 +101,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agents.base_agent import ProposedTask
-from agents.llm.untrusted import BOUNDARY_EXPLANATION, wrap_untrusted
+from agents.llm.untrusted import BOUNDARY_EXPLANATION, prompt_chars, wrap_untrusted
 from agents.llm.worker_base import TARGET_TYPES, ScopeCandidate
 
 #: Cap on the model's own output. A plan is a handful of short objects; a reply
@@ -303,6 +303,8 @@ class SupervisorCall:
     cache_creation_input_tokens: int = 0
     cache_read_input_tokens: int = 0
     credential_expires_at_present: bool = False
+    #: Plan item 281: the prompt's length, ``untrusted.prompt_chars``; None when not given.
+    prompt_chars: tuple[int, int] | None = None
 
 
 class SupervisorRefusal(ValueError):
@@ -661,7 +663,7 @@ class BaseSupervisor:
         return tasks
 
     def _refuse(self, started: float, reason: str, *, usage: Any = None,
-                failure_kind: str | None = None) -> None:
+                failure_kind: str | None = None, prompt: str | None = None) -> None:
         """The fail-closed path: no tasks at all.
 
         A Supervisor that cannot be parsed plans nothing. The alternative — a
@@ -676,6 +678,7 @@ class BaseSupervisor:
             input_tokens=getattr(usage, "input_tokens", 0) or 0,
             output_tokens=getattr(usage, "output_tokens", 0) or 0,
             model=self.model, failed=True, failure=reason, failure_kind=failure_kind,
+            prompt_chars=None if prompt is None else prompt_chars(prompt),
             # D69-NC-7 (plan items 189-191): what the call reported, when the usage carries it
             **(usage.call_facts() if callable(getattr(usage, "call_facts", None)) else {}),
         ))

@@ -39,7 +39,7 @@ from typing import Any
 
 from agents.base_agent import ProposedAction, ReviewerOpinion
 from agents.llm.untrusted import UNTRUSTED_TAG as _UNTRUSTED_TAG
-from agents.llm.untrusted import markers, wrap_untrusted
+from agents.llm.untrusted import markers, prompt_chars, wrap_untrusted
 
 #: Cap on the model's own output. The reply is a small object with a handful of
 #: short strings; anything approaching this ceiling means the model is not doing
@@ -190,6 +190,8 @@ class ReviewCall:
     cache_creation_input_tokens: int = 0
     cache_read_input_tokens: int = 0
     credential_expires_at_present: bool = False
+    #: Plan item 281: the prompt's length, ``untrusted.prompt_chars``; None when not given.
+    prompt_chars: tuple[int, int] | None = None
 
     #: List prices, USD per million tokens, as of the model table this was
     #: written against. Kept here rather than computed elsewhere so a stale
@@ -312,7 +314,7 @@ class BaseReviewer:
 
     def _escalate(
         self, started: float, reason: str, usage: Any = None, *,
-        failure_kind: str | None = None,
+        failure_kind: str | None = None, prompt: str | None = None,
     ) -> ReviewerOpinion:
         """The fail-closed path: an absent opinion is a worried opinion.
 
@@ -327,6 +329,7 @@ class BaseReviewer:
             input_tokens=getattr(usage, "input_tokens", 0) or 0,
             output_tokens=getattr(usage, "output_tokens", 0) or 0,
             model=self.model, failed=True, failure=reason, failure_kind=failure_kind,
+            prompt_chars=None if prompt is None else prompt_chars(prompt),
             # D69-NC-7 (plan items 189-191): what the call reported, when the usage carries it
             **(usage.call_facts() if callable(getattr(usage, "call_facts", None)) else {}),
         ))

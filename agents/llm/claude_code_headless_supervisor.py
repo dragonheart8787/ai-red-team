@@ -38,6 +38,7 @@ from agents.llm.supervisor_base import (
     SupervisorRefusal,
     plan_schema,
 )
+from agents.llm.untrusted import prompt_chars
 from control_plane.plan_fit.failure_kind import UNCLASSIFIED, classify_failure
 
 
@@ -109,14 +110,14 @@ class ClaudeCodeHeadlessSupervisor(BaseSupervisor):
         except HeadlessError as exc:
             # D69-NC-1 (plan item 142): the kind, from what the CLI said, never from the text
             return self._refuse(started, str(exc), usage=exc.usage,
-                                failure_kind=classify_failure(exception=exc))
+                                failure_kind=classify_failure(exception=exc), prompt=prompt)
 
         try:
             tasks = self._to_tasks(result.payload, candidates=candidates)
         except SupervisorRefusal as exc:
             # an out-of-contract reply is ``unclassified`` (failure_kind.py); its tokens were spent
             return self._refuse(started, f"unusable plan: {exc}", usage=result,
-                                failure_kind=UNCLASSIFIED)
+                                failure_kind=UNCLASSIFIED, prompt=prompt)
 
         self.calls.append(SupervisorCall(
             latency_seconds=time.monotonic() - started,
@@ -126,6 +127,7 @@ class ClaudeCodeHeadlessSupervisor(BaseSupervisor):
             task_count=len(tasks),
             status_assessment=str(result.payload.get("status_assessment") or ""),
             assessment_note=str(result.payload.get("assessment_note") or ""),
+            prompt_chars=prompt_chars(prompt),
             **result.call_facts(),          # D69-NC-6, plan item 182 (c)
         ))
         return tasks

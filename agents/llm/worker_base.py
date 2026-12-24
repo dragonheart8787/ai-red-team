@@ -64,7 +64,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agents.base_agent import ProposedAction, ProposedTask
-from agents.llm.untrusted import BOUNDARY_EXPLANATION, wrap_untrusted
+from agents.llm.untrusted import BOUNDARY_EXPLANATION, prompt_chars, wrap_untrusted
 from control_plane.canonicalizer.containment import url_host
 from control_plane.canonicalizer.target import (
     CanonicalizationError,
@@ -224,10 +224,32 @@ class WorkerCall:
     #: D69-NC-9 (plan item 196): the task the call was made for, set by the harness's adapter
     #: (``harness/loop_adapter.py``, ``work``); None outside the harness.
     task_id: str | None = None
+    #: Plan item 281: why the reply was refused, one of ``WORKER_REFUSAL_CODES``; None for a call
+    #: that was not refused, or that failed before there was a reply (``failure_kind`` says how).
+    refusal_code: str | None = None
+    #: Plan item 281: the prompt's length, ``untrusted.prompt_chars``; None when not given.
+    prompt_chars: tuple[int, int] | None = None
+
+
+#: Why a Worker made no proposal, in the order the reasons are looked for (plan item 281). Closed: a
+#: record writes one of these or ``other``, never the refusal's text, which quotes the reply.
+WORKER_REFUSAL_CODES = (
+    "no_scope_candidates", "scope_object_not_offered", "action_not_in_scope_object",
+    "target_type_unknown", "target_value_empty", "scan_type_unknown", "ports_not_text",
+    "ports_malformed", "port_not_offered", "path_not_accepted",
+)
+REFUSAL_OTHER = "other"
 
 
 class WorkerRefusal(ValueError):
-    """The model's reply cannot be turned into a proposal, so there is none."""
+    """The model's reply cannot be turned into a proposal, so there is none.
+
+    ``code`` is one of :data:`WORKER_REFUSAL_CODES`, or ``other``; the message is for the call's
+    own record and may quote the reply."""
+
+    def __init__(self, message: str, *, code: str = REFUSAL_OTHER) -> None:
+        super().__init__(message)
+        self.code = code if code in WORKER_REFUSAL_CODES else REFUSAL_OTHER
 
 
 def proposal_schema(
@@ -693,10 +715,20 @@ def _text_identity_keys(text: str) -> set[IdentityKey]:
     return keys
 
 
+def _canonical_identity(identity: Mapping[str, Any]) -> IdentityKey | None:
+    """The one ``(type, value)`` the canonicalizer gives ``identity``, or None if it refuses it."""
+    try:
+        canonical = normalize_target({"logical_identity": dict(identity)}).logical_identity
+    except CanonicalizationError:
+        return None
+    return (canonical.type, canonical.value)
+
+
 def _discovery_provenance(
     target: Mapping[str, Any],
     candidates: tuple[ScopeCandidate, ...],
     observations: tuple[Observation, ...],
+    exact_targets: tuple[IdentityKey, ...] = (),
 ) -> dict[str, Any]:
     """Compute the §4.1 ``discovery`` block deterministically (D20, Option A).
 
@@ -744,6 +776,14 @@ def _discovery_provenance(
     a target only with a ``#branch``, so the string a Worker proposes is never the
     string the source contained (ACCEPTANCE 5.31).
 
+    Plan item 281 -- ``exact_targets``: the canonical ``(type, value)`` of every live ip and fqdn
+    scope object of the engagement, whatever actions it allows
+    (``harness.registry_view.exact_targets_from_registry``). A person registered that very target,
+    so untrusted text naming it introduces no one: the same judgement
+    ``control_plane.api.discovery_history`` makes of the same rows. The target's canonical
+    ``(type, value)`` must be equal to one: a url on the host is not the host, a /32 is not the ip.
+    It authorizes nothing, and no model is shown it.
+
     Returns ``source`` (descriptive channel), ``evidence_id`` /
     ``discovered_by_run_id`` (the §4.1 provenance chain), and
     ``introduced_by_untrusted`` (the deterministic escalation fact the Rego rule
@@ -760,6 +800,9 @@ def _discovery_provenance(
                 return {"source": "explicit_scope", "evidence_id": None,
                         "discovered_by_run_id": None,
                         "introduced_by_untrusted": False}
+    if exact_targets and _canonical_identity(identity) in exact_targets:
+        return {"source": "explicit_scope", "evidence_id": None,
+                "discovered_by_run_id": None, "introduced_by_untrusted": False}
 
     # 2. Structurally observed by a tool: established, never introduced. Checked
     # across every observation before any content match, so "observed" wins over
@@ -813,6 +856,10 @@ class BaseWorker:
 
     agent_id: str = "llm-worker"
     model: str = ""
+    #: Plan item 281: the engagement's registered exact targets, set by the harness's adapter for
+    #: the length of one :meth:`propose` and empty at any other time. Read by ``_to_proposal`` for
+    #: ``discovery`` and by nothing else; it is in no prompt and no schema.
+    exact_targets: tuple[IdentityKey, ...] = ()
 
     def __init__(self) -> None:
         #: Every call this instance made, in order.
@@ -909,7 +956,7 @@ class BaseWorker:
         if scope_object_id not in offered:
             raise WorkerRefusal(
                 f"scope_object_id {scope_object_id!r} was not among the "
-                f"{len(offered)} offered"
+                f"{len(offered)} offered", code="scope_object_not_offered"
             )
 
         # Against the *selected* candidate rather than the union of all of
@@ -925,20 +972,22 @@ class BaseWorker:
         if action not in selected.allowed_actions:
             raise WorkerRefusal(
                 f"action {action!r} is not in {scope_object_id}'s allowed_actions "
-                f"{list(selected.allowed_actions)}"
+                f"{list(selected.allowed_actions)}", code="action_not_in_scope_object"
             )
 
         target_type = payload.get("target_type")
         if target_type not in TARGET_TYPES:
-            raise WorkerRefusal(f"unknown target_type {target_type!r}")
+            raise WorkerRefusal(f"unknown target_type {target_type!r}",
+                                code="target_type_unknown")
 
         target_value = payload.get("target_value")
         if not isinstance(target_value, str) or not target_value.strip():
-            raise WorkerRefusal("target_value must be a non-empty string")
+            raise WorkerRefusal("target_value must be a non-empty string",
+                                code="target_value_empty")
 
         scan_type = payload.get("scan_type") or "connect"
         if scan_type not in SCAN_TYPES:
-            raise WorkerRefusal(f"unknown scan_type {scan_type!r}")
+            raise WorkerRefusal(f"unknown scan_type {scan_type!r}", code="scan_type_unknown")
 
         # D15: a real Worker asked for a ping sweep and wrote ``ports: "n/a"``,
         # which is a reasonable thing to say about a scan that has no ports and
@@ -948,11 +997,13 @@ class BaseWorker:
         # proposal, and refused there too, because two layers is the point.
         ports = payload.get("ports")
         if ports is not None and not isinstance(ports, str):
-            raise WorkerRefusal(f"ports must be a string, got {type(ports).__name__}")
+            raise WorkerRefusal(f"ports must be a string, got {type(ports).__name__}",
+                                code="ports_not_text")
         if isinstance(ports, str) and ports.strip() and not _PORT_SPEC.match(ports.strip()):
             raise WorkerRefusal(
                 f"invalid port specification {ports!r}: digits, commas and "
-                "hyphens only. Omit the field for a scan that has no ports."
+                "hyphens only. Omit the field for a scan that has no ports.",
+                code="ports_malformed",
             )
 
         target: dict[str, Any] = {
@@ -968,10 +1019,11 @@ class BaseWorker:
             port = payload.get("port")
             if type(port) is not int or port not in selected.web_ports:
                 raise WorkerRefusal(f"port {port!r} is not in {scope_object_id}'s web_ports "
-                                    f"{list(selected.web_ports)}")
+                                    f"{list(selected.web_ports)}", code="port_not_offered")
             path = payload.get("path", "/")
             if not web_path_accepted(path):
-                raise WorkerRefusal("the path is not one a web.get may ask for")
+                raise WorkerRefusal("the path is not one a web.get may ask for",
+                                    code="path_not_accepted")
             target["port"], target["path"] = port, path
 
         return ProposedAction(
@@ -984,7 +1036,8 @@ class BaseWorker:
             # Computed, never read from the payload (D20, ADR_DISCOVERY_SOURCE.md
             # Option A). The model chose the target; the system decides how that
             # target reached us and whether it was introduced by untrusted text.
-            discovery=_discovery_provenance(target, candidates, observations),
+            discovery=_discovery_provenance(target, candidates, observations,
+                                            self.exact_targets),
             task_id=task_id,
             # Left empty rather than guessed. §4.1's `resources` is what the
             # action touches, the model is not asked, and nothing reads it for a
@@ -1000,7 +1053,8 @@ class BaseWorker:
         )
 
     def _refuse(self, started: float, reason: str, *, usage: Any = None,
-                failure_kind: str | None = None) -> None:
+                failure_kind: str | None = None, refusal_code: str | None = None,
+                prompt: str | None = None) -> None:
         """The fail-closed path: no proposal at all.
 
         A Worker has no advisory channel to escalate through — its output either
@@ -1017,6 +1071,8 @@ class BaseWorker:
             input_tokens=getattr(usage, "input_tokens", 0) or 0,
             output_tokens=getattr(usage, "output_tokens", 0) or 0,
             model=self.model, failed=True, failure=reason, failure_kind=failure_kind,
+            refusal_code=refusal_code,
+            prompt_chars=None if prompt is None else prompt_chars(prompt),
             # D69-NC-7 (plan items 189-191): what the call reported, when the usage carries it
             **(usage.call_facts() if callable(getattr(usage, "call_facts", None)) else {}),
         ))

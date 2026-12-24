@@ -484,7 +484,9 @@ def test_O11_the_record_has_no_free_text_and_only_the_registered_keys(db_availab
     for sentinel in SENTINELS:
         assert sentinel.encode() not in raw, sentinel
     keys = {"plan": PLAN_KEYS, "work": WORK_KEYS, "proposal": PROPOSAL_KEYS,
-            "task_end": TASK_END_KEYS, "footer": FOOTER_OLD | FOOTER_ADDED}
+            "task_end": TASK_END_KEYS,
+            # plan item 281: one number for each plan
+            "footer": FOOTER_OLD | FOOTER_ADDED | {"exact_targets"}}
     for line in _lines(raw):
         if line["line"] in keys:
             assert set(line) == keys[line["line"]], line
