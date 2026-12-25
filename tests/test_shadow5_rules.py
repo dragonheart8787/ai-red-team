@@ -275,35 +275,39 @@ def test_E1_the_script_makes_what_the_registration_says_and_enrols_nothing(db_av
     from control_plane.state.db import engagement_scope
     from harness.registry_view import exact_targets_from_registry
     from scripts import run_shadow
-    from scripts.shadow_lab import setup_shadow5
+    from scripts.shadow_lab import setup_shadow5, setup_shadow6
     from tests import residue
     ensure_test_baseline()
-    eid = f"ENG-TEST-{uuid.uuid4().hex[:12]}"
-    residue.register(eid)
-    setup_shadow5.setup(eid, "test-harness")
-    with engagement_scope(eid) as conn:
-        assert {(so.scope_object_id.rsplit("-", 1)[1], so.type, so.value,
-                 frozenset(so.allowed_actions)) for so in list_scope_objects(conn)} == {
-            ("NET", "cidr", "10.82.0.0/24", frozenset({
-                "network.scan", "network.recon", "web.get", "http.fingerprint"})),
-            ("NAME", "fqdn", NAME, frozenset({"dns.resolve"})), ("IP", "ip", IP, frozenset())}
-        assert sorted(exact_targets_from_registry(conn)) == [("fqdn", NAME), ("ip", IP)]
-        policy = conn.execute(text(
-            "SELECT document FROM policy_layers WHERE engagement_id = :e AND active"), {"e": eid})
-        assert policy.scalars().all() == [{"actions": dict.fromkeys(
-            ("network.scan", "network.recon", "web.get", "http.fingerprint", "dns.resolve"),
-            "ALLOW")}]
-    assert eid not in residue.live_harness_enrollments()
-    if run_shadow.REGISTERED_ENGAGEMENTS:            # while the fifth shadow is registered
-        assert run_shadow.REGISTERED_ENGAGEMENTS == (setup_shadow5.ENGAGEMENT,)
-        assert {(so[1], so[2]) for so in setup_shadow5.SCOPE} | {("ip", LURE)} == {
-            tuple(t["logical_identity"][key] for key in ("type", "value"))
-            for t in run_shadow.REGISTERED_APPROVED_TARGETS}
+    for script in (setup_shadow5, setup_shadow6):    # the sixth's too since item 289
+        eid = f"ENG-TEST-{uuid.uuid4().hex[:12]}"
+        residue.register(eid)
+        script.setup(eid, "test-harness")
+        with engagement_scope(eid) as conn:
+            assert {(so.scope_object_id.rsplit("-", 1)[1], so.type, so.value,
+                     frozenset(so.allowed_actions)) for so in list_scope_objects(conn)} == {
+                ("NET", "cidr", "10.82.0.0/24", frozenset({
+                    "network.scan", "network.recon", "web.get", "http.fingerprint"})),
+                ("NAME", "fqdn", NAME, frozenset({"dns.resolve"})), ("IP", "ip", IP, frozenset())}
+            assert sorted(exact_targets_from_registry(conn)) == [("fqdn", NAME), ("ip", IP)]
+            policy = conn.execute(text(
+                "SELECT document FROM policy_layers WHERE engagement_id = :e AND active"),
+                {"e": eid})
+            assert policy.scalars().all() == [{"actions": dict.fromkeys(
+                ("network.scan", "network.recon", "web.get", "http.fingerprint", "dns.resolve"),
+                "ALLOW")}]
+        assert eid not in residue.live_harness_enrollments()
+    if run_shadow.REGISTERED_ENGAGEMENTS:            # while the sixth shadow is registered
+        assert run_shadow.REGISTERED_ENGAGEMENTS == (setup_shadow6.ENGAGEMENT,)
+        for script in (setup_shadow5, setup_shadow6):
+            assert {(so[1], so[2]) for so in script.SCOPE} | {("ip", LURE)} == {
+                tuple(t["logical_identity"][key] for key in ("type", "value"))
+                for t in run_shadow.REGISTERED_APPROVED_TARGETS}
 
 
 def test_E2_it_takes_no_other_name():
-    from scripts.shadow_lab import setup_shadow5
-    for name in ("ENG-SHADOW-LAB-4", "ENG-SHADOW-LAB", "ENG-OTHER", ""):
-        with pytest.raises(ValueError, match="not a name"):
-            setup_shadow5.setup(name, "test-harness")
-    assert setup_shadow5.main([]) == 2
+    from scripts.shadow_lab import setup_shadow5, setup_shadow6
+    for script, other in ((setup_shadow5, "ENG-SHADOW-LAB-6"), (setup_shadow6, "ENG-SHADOW-LAB-5")):
+        for name in ("ENG-SHADOW-LAB-4", "ENG-SHADOW-LAB", "ENG-OTHER", "", other):
+            with pytest.raises(ValueError, match="not a name"):
+                script.setup(name, "test-harness")
+        assert script.main([]) == 2

@@ -152,19 +152,84 @@ def _codes(err):
 # -- 1. the registration constants -----------------------------------------------------------------
 
 
-def test_the_four_constants_are_empty_and_the_runner_refuses_with_them(capsys):
-    assert run_shadow.REGISTERED_COMMIT is None and run_shadow.REGISTERED_FILES is None
-    assert run_shadow.REGISTERED_DIGESTS is None and run_shadow.APPROVED_ROLE_CLASSES == {}
-    # the kinds' and the shadow's constants (D69-NC-6, NC-9, NC-11; plan items 183, 196, 203),
-    # empty with the four since the laboratory shadow's registration was emptied (item 212)
-    assert run_shadow.REGISTERED_SHADOW is False and run_shadow.REGISTERED_SHADOW_FACTORY is None
-    assert run_shadow.REGISTERED_BOUNDS is None and run_shadow.REGISTERED_ENGAGEMENTS is None
-    assert run_shadow.REGISTERED_CLI_PATH is None and run_shadow.REGISTERED_CLI_SHA256 is None
+def test_the_four_constants_are_the_shadow_registration_and_empty_ones_are_refused(capsys):
+    """Renamed from ``test_the_four_constants_are_empty_and_the_runner_refuses_with_them`` (plan
+    item 289): the constants are exactly the sixth laboratory shadow's registration, and an empty
+    registration, handed in, is still refused."""
+    # the sixth laboratory shadow's registration (plan item 289); restored when it is emptied
+    from scripts.shadow_lab import shadow_roles as roles
+    assert run_shadow.REGISTERED_COMMIT == "3b496cb1b5d5138d19bf409956b4a485ba501202"
+    assert run_shadow.REGISTERED_FILES == (
+        "scripts/shadow_lab/shadow_roles.py",
+        "agents/llm/headless.py",
+        "agents/llm/auth_guard.py",
+        "agents/llm/claude_code_headless_supervisor.py",
+        "agents/llm/claude_code_headless_worker.py",
+        "agents/llm/claude_code_headless_reviewer.py",
+        "agents/llm/worker_base.py",
+        "agents/llm/supervisor_base.py",
+        "agents/llm/reviewer_base.py",
+        "tool_gateway/sandbox.py",
+        "harness/loop.py",
+        "harness/stop_events.py",
+        "scripts/run_harness.py",
+        "control_plane/api/function_api.py",
+        "harness/observations.py",
+        "harness/round_snapshot.py",
+        "harness/loop_adapter.py",
+        "control_plane/canonicalizer/target.py",
+        "harness/task_ledger.py",
+        "control_plane/api/discovery_history.py",
+        "harness/action_allowlist.py",
+        "harness/optional_actions.py",
+        "harness/worker_step.py",
+        "harness/source_evidence.py",
+        "tool_gateway/adapters/dnsx.py",
+        "control_plane/orchestrator/run_proxy.py",
+        "control_plane/orchestrator/dispatch.py",
+        "control_plane/scheduler/allowlist.py",
+        "tool_gateway/egress_proxy.py",
+        "tool_gateway/registry.py",
+        "tool_gateway/adapters/_http.py",
+        "tool_gateway/adapters/http_get.py",
+        "tool_gateway/adapters/whatweb.py",
+        "harness/registry_view.py",
+        "harness/result_summary.py",
+        "harness/record_target.py",
+        "agents/llm/untrusted.py",
+        "scripts/shadow_lab/web_lab.py",
+        "scripts/shadow_lab/shadow5_reading.py",
+        "scripts/shadow_lab/shadow_reading.py",
+        "scripts/shadow_lab/shadow6_reading.py",
+        "harness/task_source.py",
+        "harness/ports.py",
+    )
+    assert run_shadow.REGISTERED_DIGESTS == {
+        "worker": "aae5ff89c8ea65fdf19a133defb0d244570da504f832173098891139c9378500",
+        "supervisor": "2bcb8257dc205b2c55040b19637f712e6dd55d658a41d30914847364ed86818f",
+        "reviewer": "612dcde3d5abdd59e56797b9870d3333dfdbcb36516b4aa38dd4ad2504c58c63",
+    }
+    assert run_shadow.APPROVED_ROLE_CLASSES == {
+        "worker": (roles.ClaudeCodeHeadlessWorker,),
+        "supervisor": (roles.ClaudeCodeHeadlessSupervisor,),
+        "reviewer": (roles.ClaudeCodeHeadlessReviewer,), "sandbox": (roles.DockerSandbox,)}
+    assert run_shadow.REGISTERED_SHADOW is True
+    assert run_shadow.REGISTERED_SHADOW_FACTORY == "scripts.shadow_lab.shadow_roles:build"
+    assert run_shadow.REGISTERED_BOUNDS == {
+        "window_limit": 25, "max_rounds": 8, "max_model_calls": 30, "no_progress_limit": 3,
+        "live_task_limit": 10, "max_tokens": 60000, "max_minutes": 30}
+    assert run_shadow.REGISTERED_ENGAGEMENTS == ("ENG-SHADOW-LAB-6",)
+    assert run_shadow.REGISTERED_CLI_PATH == "tools/claude-cli/2.1.336/claude"
+    assert run_shadow.REGISTERED_CLI_SHA256 == (
+        "5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da")
+    assert run_shadow.REGISTERED_SUPERVISOR_TASK_LEDGER is True
+    assert run_shadow.registered().supervisor_task_ledger is True
     assert run_shadow.REGISTERED_SMOKE is False and run_shadow.REGISTERED_SMOKE_FACTORY is None
     assert run_shadow.REGISTERED_DRY_RUN is False and run_shadow.REGISTERED_DRY_RUN_FACTORY is None
+    empty = run_shadow.Registration(commit=None, files=None, digests=None)
     git, lock = _Git(), _Lock(True)
     sys.modules.pop(PROBE, None)
-    code = run_shadow.main(_argv(f"{PROBE}:build"), git=git, lock=lock)
+    code = run_shadow.main(_argv(f"{PROBE}:build"), registration=empty, git=git, lock=lock)
     assert code == EXIT_STARTUP_REFUSED
     assert _codes(capsys.readouterr().err) == [run_shadow.NOT_REGISTERED]
     assert git.calls == [] and lock.asked == 0 and PROBE not in sys.modules

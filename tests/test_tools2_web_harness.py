@@ -441,10 +441,13 @@ def test_S1_the_sets_are_closed_and_every_default_is_off():
     for function in (LoopAdapter, run_harness.main):
         assert inspect.signature(function).parameters["optional_actions"].default == off
     assert run_shadow.Registration.__dataclass_fields__["optional_actions"].default == off
+    # the sixth laboratory shadow's registration (plan item 289); restored when it is emptied
     assert (run_shadow.REGISTERED_OPTIONAL_ACTIONS, run_shadow.REGISTERED_WEB_PORTS,
             run_shadow.REGISTERED_WEB_TOOL_NETWORK, run_shadow.REGISTERED_WEB_TARGET_NETWORK) == \
-        ((), (), None, None)
-    assert run_shadow.registered().optional_actions == off
+        (("dns.resolve", "web.get", "http.fingerprint"), (8080,), "10.92.0.8/29", "10.82.0.0/24")
+    assert run_shadow.registered().optional_actions == optional.OptionalActions(
+        ("dns.resolve", "web.get", "http.fingerprint"), "10.92.0.3", ("10.92.0.0/29",), (8080,),
+        "10.92.0.8/29", "10.82.0.0/24")
 
 
 def _digests(*args):
