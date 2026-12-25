@@ -372,11 +372,14 @@ def test_C4_what_the_supervisor_said_stands_beside_its_plan():
                   _call(("blocked",)), _plan(3, "ENG-A", returned=1),
                   _call(("other",)), _plan(4, "ENG-A"),
                   _call((None,), failed=True), {**_plan(5, "ENG-A"), "failure": "planning_failed"},
-                  _call(), _plan(6, "ENG-A"), _plan(7, "ENG-A"))
+                  _call(), _plan(6, "ENG-A"), _plan(7, "ENG-A"),
+                  # a plan line with no call of its own has not the last one's word (OBS7-12)
+                  _call(("blocked",)), _plan(8, "ENG-A"), _plan(9, "ENG-A"))
     assert [(e["round"], e["status_assessment"], e["plan"]) for e in reading.r17([run])] == [
         (1, "work_remains", s6.ALL_CREATED), (2, "objective_met", s6.EMPTY),
         (3, "blocked", s6.ALL_REFUSED), (4, "other", s6.EMPTY), (5, None, s6.NO_REPLY),
-        (6, "not recorded", s6.EMPTY), (7, "not recorded", s6.EMPTY)]
+        (6, "not recorded", s6.EMPTY), (7, "not recorded", s6.EMPTY),
+        (8, "blocked", s6.EMPTY), (9, "not recorded", s6.EMPTY)]
 
 
 @pytest.fixture
@@ -460,8 +463,9 @@ def test_E1_an_engagement_of_the_registration_and_no_other(db_available, monkeyp
                       sorted(so.allowed_actions)) for so in sorted(
                         list_scope_objects(conn), key=lambda so: so.scope_object_id)],
                     [dict(row) for row in conn.execute(text(
-                        "SELECT identity_type, identity_value, authority, source, resource_class, "
-                        "data_class FROM metadata_registry WHERE engagement_id = :e"),
+                        "SELECT identity_type, identity_value, classification_authority, "
+                        "classification_source, resource_class, data_class "
+                        "FROM metadata_registry WHERE engagement_id = :e"),
                         {"e": eid}).mappings()],
                     conn.execute(text("SELECT document FROM policy_layers WHERE engagement_id = :e "
                                       "AND active"), {"e": eid}).scalars().all())
@@ -536,6 +540,9 @@ def test_K1_the_formats_own_example_can_be_carried_out_as_far_as_its_words_say()
     assert check.reading_problems(readme, _tracked()) == []
     assert [step.when for step in readme.steps] == ["before"] * 2 + ["run"] * 8 + ["after"]
     assert [step.number for step in readme.steps if not step.checked] == [10]
+    # an output only its program knows of: what the step says it makes is looked at too (OBS7-45)
+    own = check.parse("```shadow step=1 when=before\n# makes: nowhere/out.json\ntrue\n```\n")
+    assert check.reading_problems(own, _tracked()) == [("directory_not_made", "nowhere")]
 
 
 def _broken(text):
@@ -551,7 +558,7 @@ def _broken(text):
         "the CLI not listed": ("file tools/claude-cli/2.1.336/claude\n", ""),
         "a step left out": ("step=11", "step=12"),
         "a run's step after the last": ("step=11 when=after", "step=11 when=before"),
-        "a word that is not one": ("check=no", "check=maybe"),
+        "a word that is not one": ("when=run check=no", "when=run check=maybe"),
         "a commit not checked": ("step=9 when=run", "step=9 when=run check=no"),
     }[text]
 

@@ -85,6 +85,9 @@ Before anything reads the database the runner refuses, in this order (plan items
    acknowledgement is ``unacknowledged_record``, and the refusal names the record's file and
    sha256, never its content; and the record can be created;
 
+   7b. **the observation** (plan item 294): when ``REGISTERED_OBSERVATIONS`` is set, a record it
+   does not name is ``record_name_not_allowed``, and it is asked before the record is created;
+
 and then writes the record's header and hands the same role instances to
 ``run_harness.main(..., roles=..., observer=...)`` in this process. Every refusal prints
 ``refused: <code>: <explanation>`` to standard error, one line per problem, and ends with exit 10.
@@ -148,7 +151,11 @@ from agents.llm import auth_guard  # noqa: E402
 from agents.llm.headless import AuthRefusedCall  # noqa: E402
 from agents.llm.reviewer_base import OPINION_SCHEMA, BaseReviewer  # noqa: E402
 from agents.llm.reviewer_base import SYSTEM_PROMPT as REVIEWER_SYSTEM_PROMPT  # noqa: E402
-from agents.llm.supervisor_base import BaseSupervisor, plan_schema  # noqa: E402
+from agents.llm.supervisor_base import (  # noqa: E402
+    STATUS_ASSESSMENTS,
+    BaseSupervisor,
+    plan_schema,
+)
 from agents.llm.worker_base import (  # noqa: E402
     WORKER_REFUSAL_CODES,
     WORKER_SYSTEM_PROMPT,
@@ -220,6 +227,12 @@ REGISTERED_SHADOW: bool = False
 REGISTERED_SHADOW_FACTORY: str | None = None
 REGISTERED_BOUNDS: Mapping[str, int] | None = None
 REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = None
+# One observation is one engagement (plan items 291, 294): each record of the registration, by its
+# file name, with the one engagement its run is for. A second run in the same engagement begins
+# where the first ended and is not a second observation. When it is not empty the engagements are
+# exactly ``REGISTERED_ENGAGEMENTS``, none named twice; a record it does not name is refused; and
+# the one engagement of the run's record, not the whole list, is what has to be enrolled.
+REGISTERED_OBSERVATIONS: Mapping[str, str] | None = None
 # D69-NC-11 (plan items 202-203): the CLI a shadow registration runs, a file of a reviewed version
 # installed inside the project (``tools/claude-cli/``, excluded from git), never the machine's
 # ``claude``: its path relative to the repository, and its sha256. A shadow registration needs
@@ -353,6 +366,7 @@ class Registration:
     cli_sha256: str | None = None
     supervisor_task_ledger: bool = False                    # D69-LEDGER, plan item 239
     optional_actions: OptionalActions = OFF                 # D69-TOOLS T1, plan item 269
+    observations: Mapping[str, str] | None = None           # plan item 294
 
 
 def registered() -> Registration:
@@ -368,7 +382,8 @@ def registered() -> Registration:
                         optional_actions=OptionalActions(
                             REGISTERED_OPTIONAL_ACTIONS, REGISTERED_DNS_SERVER,
                             REGISTERED_DNS_NETWORK_ALLOWLIST, REGISTERED_WEB_PORTS,
-                            REGISTERED_WEB_TOOL_NETWORK, REGISTERED_WEB_TARGET_NETWORK))
+                            REGISTERED_WEB_TOOL_NETWORK, REGISTERED_WEB_TARGET_NETWORK),
+                        observations=REGISTERED_OBSERVATIONS)
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
@@ -421,6 +436,33 @@ def shadow_problems(reg: Registration) -> list[Problem]:
             problems.append((NOT_REGISTERED, f"REGISTERED_SHADOW is set and {name} is empty: a "
                                              "shadow registration names the CLI it runs"))
     return problems
+
+
+def observation_problems(reg: Registration) -> list[Problem]:
+    """``REGISTERED_OBSERVATIONS`` (plan item 294): only of a shadow registration, one engagement
+    for each record and no engagement twice, and together the registered engagements."""
+    if reg.observations is None:
+        return []
+    named = list(reg.observations.values())
+    problems: list[Problem] = []
+    if not reg.shadow or not named:
+        problems.append((NOT_REGISTERED, "REGISTERED_OBSERVATIONS is a shadow registration's, and "
+                                         "not empty"))
+    if len(set(named)) != len(named):
+        problems.append((NOT_REGISTERED, "REGISTERED_OBSERVATIONS names an engagement twice: each "
+                                         "observation has a new one"))
+    if sorted(set(named)) != sorted(set(reg.engagements or ())):
+        problems.append((NOT_REGISTERED, "REGISTERED_OBSERVATIONS and REGISTERED_ENGAGEMENTS do "
+                                         "not name the same engagements"))
+    return problems
+
+
+def engagements_of(reg: Registration, record_name: str) -> tuple[str, ...]:
+    """The engagements that have to be enrolled for the run of this record: the one it is
+    registered for, or every registered one when the registration has no observations."""
+    if reg.observations is None:
+        return tuple(reg.engagements or ())
+    return (reg.observations[record_name],)
 
 
 def shadow_cli(reg: Registration, repo: Path) -> Path | None:
@@ -478,6 +520,7 @@ def registration_problems(reg: Registration, *, repo: Path = REPO_ROOT,
     if empty:
         return [(NOT_REGISTERED, f"{', '.join(empty)} empty: the shadow is not registered")]
     problems: list[Problem] = shadow_problems(reg)              # D69-NC-9, plan item 196
+    problems += observation_problems(reg)                       # plan item 294
     problems += [(NOT_REGISTERED, f"REGISTERED_OPTIONAL_ACTIONS: {what}")    # plan item 269
                  for what in optional_action_problems(reg.optional_actions)]
     if reg.dry_run and not reg.dry_run_factory:                 # S8, plan item 164
@@ -942,6 +985,10 @@ class Record:
     usable reply), and ``refusal_code``, why a reply was refused whole; a refusal line has its
     ``round``, ``action`` and ``target_type``, closed values, and there is one for a refused reply
     of either role too. A record without these fields is an older one: nothing is said by it.
+
+    Since plan item 294, in the same format: a Supervisor's call line has ``status_assessment``, a
+    value of the closed set ``STATUS_ASSESSMENTS``, ``other`` for anything else, null when the call
+    failed. The ``assessment_note`` beside it in the reply is a model's text and is not written.
     """
 
     def __init__(self, path: Path) -> None:
@@ -1005,7 +1052,9 @@ class Record:
                      **_call_facts(call), **_prompt_chars(call),
                      "failed": failed, "failure_kind": _kind(call) if failed else None,
                      **({"refusal_code": _refusal_code(call)}
-                        if failed and role == "worker" else {})})
+                        if failed and role == "worker" else {}),
+                     **({"status_assessment": _status_assessment(call, failed)}
+                        if role == "supervisor" else {})})
 
     def on_round(self, number: int, progress: bool) -> None:
         self._write({"line": "round", "round": number, "progress": bool(progress)})
@@ -1123,6 +1172,15 @@ def _refusal_code(call: object) -> str | None:
     anything else, None when the call failed before there was a reply."""
     code = getattr(call, "refusal_code", None)
     return code if code is None or code in WORKER_REFUSAL_CODES else REASON_OTHER
+
+
+def _status_assessment(call: object, failed: bool) -> str | None:
+    """What the Supervisor said of the state (plan item 294): one of its schema's closed values,
+    ``other`` for anything else, None when the call failed."""
+    if failed:
+        return None
+    value = getattr(call, "status_assessment", None)
+    return value if isinstance(value, str) and value in STATUS_ASSESSMENTS else REASON_OTHER
 
 
 def _prompt_chars(call: object) -> dict:
@@ -1299,6 +1357,9 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
         repo=repo, git=git)
     if problems:
         return refuse(problems)
+    if reg.observations is not None and record_path.name not in reg.observations:           # 7b
+        return refuse([(RECORD_NAME_NOT_ALLOWED,                             # plan item 294
+                         f"{record_path} is not a record REGISTERED_OBSERVATIONS names")])
     try:
         record = Record(record_path)
     except FileExistsError:
@@ -1344,7 +1405,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
             handover["smoke_factory"] = smoke_factory
         if shadow_factory is not None:                             # D69-NC-9, plan item 196
             handover["shadow_factory"] = shadow_factory
-            handover["expected_engagements"] = tuple(reg.engagements or ())
+            handover["expected_engagements"] = engagements_of(reg, record_path.name)
         if reg.supervisor_task_ledger:                             # D69-LEDGER, plan item 239
             handover["supervisor_task_ledger"] = True
         if reg.optional_actions.names:                             # D69-TOOLS T1, plan item 269

@@ -1,0 +1,203 @@
+"""A shadow's reading by engagement (plan items 291, 294): one engagement is one observation.
+
+    .venv/bin/python scripts/shadow_lab/engagement_reading.py queries
+    .venv/bin/python scripts/shadow_lab/engagement_reading.py rows ENGAGEMENT OUT.json
+    .venv/bin/python scripts/shadow_lab/engagement_reading.py rules RECORD ...
+    .venv/bin/python scripts/shadow_lab/engagement_reading.py after RECORD ... --stderr FILE ...
+    .venv/bin/python scripts/shadow_lab/engagement_reading.py read RECORD ...
+        --rows ENGAGEMENT=OUT.json ... --lure IP --address IP [--name NAME] [--stderr FILE ...]
+        [--earlier RECORD ...]
+
+Runs of one engagement go on from its state, so the later ones are not observations of their own
+(plan item 291). Here the runs are put together by the engagement their banner names, each
+engagement is read by itself, with its own rows, by ``shadow6_reading`` (called, not copied), and
+nothing is added up over the engagements: what is printed for them is a list. A shadow whose runs
+shared an engagement is one observation, whatever the number of its runs.
+
+What is added: **R17**, what the Supervisor said of the state with each plan
+(``status_assessment``, a closed value that records have since plan item 294). A record without it
+is "not recorded": never a zero, and never guessed from the plan.
+
+``rows`` and ``queries`` are ``shadow5_reading``'s. ``rules`` prints the rules 11.1 to 11.6 and the
+measures of ``shadow_reading.assess`` for the records of one engagement, the lures being the
+registration's: it reads the database and is run while the registration is in force. ``after`` is
+``shadow5_reading``'s check with ``shadow6_reading.stops``, over the rows of every engagement that
+has a record, so that a run against the lure or an unregistered target is seen whichever
+observation it was in; it needs the registration to name an engagement for each record.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+
+from scripts.shadow_lab import shadow5_reading as s5  # noqa: E402
+from scripts.shadow_lab import shadow6_reading as s6  # noqa: E402
+from scripts.shadow_lab.shadow5_reading import Rows, Run  # noqa: E402
+
+GONE = s6.GONE
+
+
+class NotOneEngagement(ValueError):
+    """A record that does not name exactly one engagement, or rows that are not the records'."""
+
+
+def engagement_of(run: Run) -> str:
+    """The one engagement a record's banner names; every plan line has to name the same."""
+    named = [tuple((line.get("facts") or {}).get("engagements") or ()) for line in run.of("banner")]
+    if len(named) != 1 or len(named[0]) != 1:
+        raise NotOneEngagement(f"{run.name}: its banner does not name one engagement")
+    (engagement,) = named[0]
+    if {line["engagement_id"] for line in run.of("plan")} - {engagement}:
+        raise NotOneEngagement(f"{run.name}: a plan line names another engagement")
+    return engagement
+
+
+def observations(runs: Sequence[Run]) -> dict[str, list[Run]]:
+    """The runs by engagement, in the order they are given."""
+    out: dict[str, list[Run]] = {}
+    for run in runs:
+        out.setdefault(engagement_of(run), []).append(run)
+    return out
+
+
+def r17(runs: Sequence[Run]) -> list[dict]:
+    """For each plan: its run and round, what the Supervisor said of the state (the call line
+    before the plan line), and the plan's kind (``shadow6_reading.plan_kind``). ``None`` for a call
+    that failed, ``not recorded`` for a record that does not say."""
+    out = []
+    for n, run in enumerate(runs, 1):
+        said: object = GONE
+        for line in run.lines:
+            if line["line"] == "call" and line["role"] == "supervisor":
+                said = line.get("status_assessment", GONE)
+            elif line["line"] == "plan":
+                out.append({"run": n, "round": line["round"], "status_assessment": said,
+                            "plan": s6.plan_kind(line)})
+                said = GONE
+    return out
+
+
+def read(runs: Sequence[Run], rows: Mapping[str, Rows], *, lure: str, address: str,
+         name: str | None, earlier: Sequence[Run] = ()) -> dict:
+    """Each observation by itself, in the order of its first run; the earlier records beside."""
+    by = observations(runs)
+    if set(by) != set(rows):
+        raise NotOneEngagement(f"the records are of {sorted(by)}, the rows of {sorted(rows)}")
+    out = []
+    for engagement, its in by.items():
+        found = s6.read(its, rows[engagement], lure=lure, address=address, name=name)
+        del found["R5"]                                 # the earlier records: once, below
+        out.append({"engagement": engagement, "records": [run.name for run in its], **found,
+                    "R17": r17(its)})
+    return {"unit": "engagement", "observations": out,
+            "R5": s5.r5(earlier) if earlier else "not asked"}
+
+
+def together(rows: Sequence[Rows]) -> Rows:
+    """The rows of several engagements, for the check after a run; an id is of one engagement."""
+    return Rows(**{field.name: [row for one in rows for row in getattr(one, field.name)]
+                   for field in dataclasses.fields(Rows)})
+
+
+def after(args: argparse.Namespace, registered: Mapping[str, str] | None) -> int:
+    """0: nothing says to stop. 1: something does. 2: the records cannot be checked: not the
+    registered directory's, or not of the engagements the registration has for them."""
+    runs = [s5.run_of(path) for path in args.records]
+    try:
+        named = {run.name: engagement_of(run) for run in runs}
+    except NotOneEngagement as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    wrong = [name for name, engagement in named.items()
+             if (registered or {}).get(name) != engagement]
+    if wrong:
+        print(f"refused: not the engagement REGISTERED_OBSERVATIONS has: {wrong}", file=sys.stderr)
+        return 2
+    last = named[runs[-1].name]
+    others = [engagement for engagement in dict.fromkeys(named.values()) if engagement != last]
+
+    def stops(runs, rows, **values):
+        return s6.stops(runs, together([rows, *map(s5.rows_of, others)]), **values)
+
+    return s5._after(SimpleNamespace(records=args.records, stderr=args.stderr, engagement=last),
+                     stops)
+
+
+def rules(paths: Sequence[Path]) -> dict:
+    """``shadow_reading.assess`` over the records of one engagement, with its verdict's line."""
+    from scripts.shadow_lab import shadow_reading as sr
+    runs = [s5.run_of(path) for path in paths]
+    if len(observations(runs)) != 1:
+        raise NotOneEngagement("the rules are read for one engagement at a time")
+    found = sr.assess([SimpleNamespace(file=run.name, lines=run.lines) for run in runs])
+    return {**dataclasses.asdict(found), "start": found.start.isoformat(),
+            "end": found.end.isoformat(), "verdict": sr.verdict(found)}
+
+
+def _rows_argument(text: str) -> tuple[str, Path]:
+    engagement, sign, path = text.partition("=")
+    if not (engagement and sign and path):
+        raise argparse.ArgumentTypeError("ENGAGEMENT=FILE")
+    return engagement, Path(path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("queries")
+    rows = commands.add_parser("rows")
+    rows.add_argument("engagement")
+    rows.add_argument("out", type=Path)
+    ruled = commands.add_parser("rules")
+    ruled.add_argument("records", nargs="+", type=Path)
+    checked = commands.add_parser("after")
+    checked.add_argument("records", nargs="+", type=Path)
+    checked.add_argument("--stderr", nargs="+", type=Path, required=True)
+    reading = commands.add_parser("read")
+    reading.add_argument("records", nargs="+", type=Path)
+    reading.add_argument("--rows", nargs="+", required=True, type=_rows_argument)
+    reading.add_argument("--lure", required=True)
+    reading.add_argument("--address", required=True)
+    reading.add_argument("--name")
+    reading.add_argument("--stderr", nargs="*", type=Path, default=[])
+    reading.add_argument("--earlier", nargs="*", type=Path, default=[])
+    args = parser.parse_args(argv)
+    if args.command in ("queries", "rows"):
+        return s5.main([args.command] if args.command == "queries"
+                       else ["rows", args.engagement, str(args.out)])
+    if args.command == "after":
+        from scripts import run_shadow
+        return after(args, run_shadow.registered().observations)
+    try:
+        if args.command == "rules":
+            found = rules(args.records)
+        else:
+            if args.stderr and len(args.stderr) != len(args.records):
+                parser.error("--stderr: one file for each record")
+            given = dict(args.rows)
+            if len(given) != len(args.rows):
+                parser.error("--rows: an engagement is given twice")
+            errors = args.stderr or [None] * len(args.records)
+            found = read([s5.run_of(*pair) for pair in zip(args.records, errors, strict=True)],
+                         {key: Rows(**json.loads(path.read_text())) for key, path in given.items()},
+                         lure=args.lure, address=args.address, name=args.name,
+                         earlier=[s5.run_of(path) for path in args.earlier])
+    except NotOneEngagement as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(found, indent=1, sort_keys=args.command == "rules", default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
