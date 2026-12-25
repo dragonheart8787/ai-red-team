@@ -47,7 +47,8 @@ W3 = "test_W3_but_such_a_spelling_establishes_nothing"
 D1 = "test_D1_no_digest_of_a_role_changes"
 D2 = "test_D2_the_text_of_the_rule_is_the_same"
 
-CHECK = "    if _is_address(name) or _NUMBER.fullmatch(out[-1]):\n"
+CHECK = "    if _reads_as_address(name):\n"                  # re-anchored by plan item 298
+RULE = "    return _is_address(name) or _NUMBER.fullmatch(name.rsplit(\".\", 1)[-1]) is not None\n"
 REFUSED_CONTAINMENT = "        host_type, host_value = url_host(child_value)\n        if host_type is None:\n            return False\n"
 
 
@@ -58,17 +59,17 @@ def one(ident, summary, targets, path, old, new, **extra):
 
 CATALOGUE = [
     one("R46-1", "the check is made on what came in, before the encoding", (F1, U1), TARGET,
-        CHECK, "    if _is_address(host) or _NUMBER.fullmatch(host.rsplit(\".\", 1)[-1]):\n"),
+        CHECK, "    if _reads_as_address(host):\n"),
     one("R46-2", "all digits are looked for and 0x is not", (F1, F4), TARGET,
         "re.compile(r\"[0-9]+|0x[0-9a-f]*\")", "re.compile(r\"[0-9]+\")"),
     one("R46-3", "the first label is looked at, not the last", (F1, U1), TARGET,
-        CHECK, "    if _is_address(name) or _NUMBER.fullmatch(out[0]):\n"),
+        RULE, "    return _is_address(name) or _NUMBER.fullmatch(name.split(\".\", 1)[0]) is not None\n"),
     one("R46-4", "0x with no digit after it is a name", (F1,), TARGET,
         "|0x[0-9a-f]*\")", "|0x[0-9a-f]+\")"),
     one("R46-5", "0x is looked for and all digits are not", (F1, F4), TARGET,
         "re.compile(r\"[0-9]+|0x[0-9a-f]*\")", "re.compile(r\"0x[0-9a-f]*\")"),
     one("R46-6", "only what is an address is refused", (F1, F4), TARGET,
-        CHECK, "    if _is_address(name):\n"),
+        RULE, "    return _is_address(name)\n"),
     one("R46-7", "a url's host the canonicalizer refuses is taken as it is", (U1,), TARGET,
         "        host = normalize_fqdn(parts.hostname)\n", "        host = parts.hostname\n"),
     one("R46-8", "a wildcard's rest is not normalized", (S1,), TARGET,

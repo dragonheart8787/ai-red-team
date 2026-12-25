@@ -156,10 +156,12 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from control_plane.canonicalizer.target import may_be_read_as_address
 from control_plane.graph.store import GraphEdge, GraphNode
 
 TOOL = "bloodhound-python"
@@ -393,6 +395,12 @@ def build_plan(
         raise AdapterError("no target")
     if not _DOMAIN_LABEL.match(target.split(".", 1)[0]):
         raise AdapterError(f"invalid ad_domain target {target!r}")
+    # The whole value is what follows -d (plan item 298). The identity stays an opaque one, compared
+    # verbatim; what is refused is a value the tool, or its resolver, would not read as a domain.
+    if any(char.isspace() or unicodedata.category(char) == "Cc" for char in target):
+        raise AdapterError(f"ad_domain target {target!r} has a space or a control character in it")
+    if may_be_read_as_address(target):
+        raise AdapterError(f"ad_domain target {target!r} may be read as an address, not a domain")
 
     max_duration = int(budget.get("max_duration_seconds", 600))
     if max_duration <= 0:

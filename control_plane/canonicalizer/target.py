@@ -36,6 +36,9 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 #: ``2130706433`` (R46, plan item 292). No public name ends in one.
 _NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]*")
 
+#: The characters IDNA takes for the dot between two labels.
+_DOTS = re.compile("[.\u3002\uff0e\uff61]")
+
 
 class CanonicalizationError(ValueError):
     """The target cannot be normalized, so no action may proceed on it."""
@@ -161,7 +164,7 @@ def normalize_fqdn(value: str) -> str:
             raise CanonicalizationError(f"invalid label {label!r} in fqdn {value!r}")
         out.append(label)
     name = ".".join(out)
-    if _is_address(name) or _NUMBER.fullmatch(out[-1]):
+    if _reads_as_address(name):
         raise CanonicalizationError(f"{value!r} may be read as an address, not an fqdn")
     return name
 
@@ -172,6 +175,28 @@ def _is_address(text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _reads_as_address(name: str) -> bool:
+    """The rule of R46, on a name as :func:`normalize_fqdn` is about to return it: an address, or a
+    last label that is all digits, or ``0x`` and any number of hex digits."""
+    return _is_address(name) or _NUMBER.fullmatch(name.rsplit(".", 1)[-1]) is not None
+
+
+def may_be_read_as_address(text: str) -> bool:
+    """The same rule, asked of a value that is not a normalized name and does not become one
+    (``ad.collect``'s domain, plan item 298): its case, the dots IDNA knows, full-width digits and
+    dots at the end are read as a resolver would read them. It says nothing else about the value;
+    a label the preparation refuses is no number."""
+    name = ".".join(_prepared(label) for label in _DOTS.split(text.strip())).rstrip(".")
+    return bool(name) and _reads_as_address(name)
+
+
+def _prepared(label: str) -> str:
+    try:
+        return nameprep(label)
+    except UnicodeError:
+        return label
 
 
 def address_spelled(text: str) -> str | None:
