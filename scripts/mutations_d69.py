@@ -969,7 +969,8 @@ CATALOGUE = [
              # re-anchored 2026-11-23 (plan item 147): the line below replaced the original one,
              # ``return any(re.search(pattern, form.lower()) for form in _text_forms(text))``, when
              # the hex-escape reading and the /32 pattern were added; the mutant is the same,
-             # every reading of _text_forms must find the identity, for each pattern and reading
+             # every reading of _text_forms must find the identity, for each pattern and reading;
+             # and on 2026-12-25 (plan item 293), when the line with _spelled_address_keys came
              edits=(Edit('agents/llm/worker_base.py', r'''    return any(
         re.search(pattern, form.lower())
         for pattern in patterns for t in readings for form in _text_forms(t)
@@ -984,6 +985,7 @@ CATALOGUE = [
             for candidate in _token_candidates(token):
                 keys |= _canonical_keys(candidate, _UNTYPED_IDENTITY_TYPES)
                 keys |= _untyped_repo_keys(candidate)
+                keys |= _spelled_address_keys(candidate)
     return keys
 ''', r'''    per_form: list[set[IdentityKey]] = []
     for form in _text_forms(text):
@@ -992,6 +994,7 @@ CATALOGUE = [
             for candidate in _token_candidates(token):
                 found |= _canonical_keys(candidate, _UNTYPED_IDENTITY_TYPES)
                 found |= _untyped_repo_keys(candidate)
+                found |= _spelled_address_keys(candidate)
         per_form.append(found)
     return set.intersection(*per_form)
 '''),),

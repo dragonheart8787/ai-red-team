@@ -246,7 +246,10 @@ FILE_REGISTRY = {
     "control_plane/api/function_api.py":
         "`_drive`/`_outcome_from_rows`: the explicit `abandoned` outcome (A8)",
     "control_plane/api/approved_dispatch.py":
-        "reads the stage; `approved` only; any other stage is reported from the rows",
+        "reads the stage; `approved` only; any other stage is reported from the rows, or refused "
+        "where there is a run to come and the stored target is no longer canonical (R46)",
+    "scripts/mutations_r46.py":
+        "quotes the lines of `approved_dispatch` it changes (R46); reads and writes no stage",
     "control_plane/api/approvals.py":
         "`awaiting_approval -> approved/closed`; none expects `abandoned`",
     "control_plane/reconciler/act.py":

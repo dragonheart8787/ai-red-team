@@ -72,6 +72,7 @@ from control_plane.state.db import engagement_scope
 APPROVAL_NOT_FOR_PROPOSAL = "approval_not_for_this_proposal"
 APPROVAL_SNAPSHOT_MISSING = "approval_snapshot_missing"
 TARGET_CHANGED = "target_changed"
+TARGET_NOT_CANONICALIZABLE = "target_not_canonicalizable"
 ACTION_CHANGED = "action_changed"
 AUTHORIZATION_CHANGED = "authorization_changed"
 CLASSIFICATION_CHANGED = "classification_changed"
@@ -281,7 +282,19 @@ def dispatch_approved(
         return fa.ActionOutcome(
             decision=fa.DENY, proposal_id=proposal_id, failure="unknown_proposal",
         )
-    target = normalize_target(dict(row["target"]))
+    try:
+        target = normalize_target(dict(row["target"]))
+    except CanonicalizationError:
+        # Stored before a rule was tightened (R46, plan item 292). An approved one is closed by the
+        # re-validation below (``target_changed``) and a finished one is reported from its rows;
+        # neither needs the target. In any other stage there is something left to run: refused.
+        target = None
+        if row["pipeline_stage"] in (
+                stages.RECEIVED, stages.DECIDED, stages.CAPABILITY_ISSUED):
+            return fa.ActionOutcome(
+                decision=fa.DENY, proposal_id=proposal_id,
+                deny_reasons=(TARGET_NOT_CANONICALIZABLE,), failure=TARGET_NOT_CANONICALIZABLE,
+            )
     proposal = ProposedAction(
         action=row["action"], target=dict(row["target"]),
         authorization=dict(row["authorization"]), discovery=dict(row["discovery"]),

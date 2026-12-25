@@ -22,6 +22,7 @@ import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from encodings.idna import nameprep
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -30,6 +31,10 @@ IDENTITY_TYPES = frozenset({"fqdn", "ip", "cidr", "url", "repo", "ad_domain"})
 
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+
+#: A last label that makes a resolver read the whole as an address: ``127.1``, ``0x7f.1``,
+#: ``2130706433`` (R46, plan item 292). No public name ends in one.
+_NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]*")
 
 
 class CanonicalizationError(ValueError):
@@ -127,6 +132,10 @@ def normalize_fqdn(value: str) -> str:
     Rejects anything that parses as an IP literal: an address reached through
     a name is still an address, and §4.1.5 keeps those two authorization types
     apart.
+
+    What comes out is asked again (R46, plan item 292): the encoding turns ``１２７.0.0.1`` into an
+    address, and a resolver reads ``127.1`` as one, which ``ipaddress`` does not. So a name whose
+    last label is a number, decimal or ``0x``, is refused, whether or not it makes an address.
     """
     host = value.strip().rstrip(".").lower()
     if not host:
@@ -151,7 +160,50 @@ def normalize_fqdn(value: str) -> str:
         if not _LABEL.match(label):
             raise CanonicalizationError(f"invalid label {label!r} in fqdn {value!r}")
         out.append(label)
-    return ".".join(out)
+    name = ".".join(out)
+    if _is_address(name) or _NUMBER.fullmatch(out[-1]):
+        raise CanonicalizationError(f"{value!r} may be read as an address, not an fqdn")
+    return name
+
+
+def _is_address(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def address_spelled(text: str) -> str | None:
+    """The IPv4 address a resolver would read ``text`` as, however it is spelled, or ``None``.
+
+    For recognising an address in text nobody vouches for (``127.1``, ``0x7f.1``, full-width
+    digits), never for making a target of it: :func:`normalize_fqdn` refuses those spellings and
+    :func:`normalize_ip` takes the ordinary one only. ``inet_aton``'s rules, on the string alone:
+    one to four parts, decimal, octal or hexadecimal, the last filling what is left.
+    """
+    try:
+        parts = nameprep(text.strip()).replace("\u3002", ".").rstrip(".").split(".")
+    except UnicodeError:
+        return None
+    if len(parts) > 4:
+        return None
+    numbers = []
+    for part in parts:
+        if re.fullmatch(r"0x[0-9a-f]+", part):
+            numbers.append(int(part, 16))
+        elif re.fullmatch(r"0[0-7]*", part):
+            numbers.append(int(part, 8))
+        elif re.fullmatch(r"[1-9][0-9]*", part):
+            numbers.append(int(part))
+        else:
+            return None
+    *head, last = numbers
+    if any(number > 255 for number in head) or last >= 256 ** (4 - len(head)):
+        return None
+    for place, number in enumerate(head):
+        last += number << (8 * (3 - place))
+    return str(ipaddress.IPv4Address(last))
 
 
 def normalize_ip(value: str) -> str:

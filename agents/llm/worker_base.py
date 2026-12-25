@@ -63,12 +63,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import urlsplit
 
 from agents.base_agent import ProposedAction, ProposedTask
 from agents.llm.untrusted import BOUNDARY_EXPLANATION, prompt_chars, wrap_untrusted
 from control_plane.canonicalizer.containment import url_host
 from control_plane.canonicalizer.target import (
     CanonicalizationError,
+    address_spelled,
     canonicalize_scope_value,
     normalize_path,
     normalize_target,
@@ -747,6 +749,21 @@ def _token_candidates(token: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _spelled_address_keys(token: str) -> set[IdentityKey]:
+    """The address ``token``, or the host of the URL it is, is another spelling of.
+
+    R46, plan item 292: the canonicalizer refuses ``127.1`` and ``http://127.1/``, and a host in a
+    page that it refuses still names someone. For text only: an observed identity or a scope
+    object spelled so establishes nothing.
+    """
+    try:
+        host = urlsplit(token).hostname if "://" in token else token
+    except ValueError:
+        return set()
+    address = address_spelled(host or "")
+    return set() if address is None else {("ip", address), ("cidr", f"{address}/32")}
+
+
 def _text_identity_keys(text: str) -> set[IdentityKey]:
     """Identities named anywhere in ``text``, in canonical form."""
     keys: set[IdentityKey] = set()
@@ -755,6 +772,7 @@ def _text_identity_keys(text: str) -> set[IdentityKey]:
             for candidate in _token_candidates(token):
                 keys |= _canonical_keys(candidate, _UNTYPED_IDENTITY_TYPES)
                 keys |= _untyped_repo_keys(candidate)
+                keys |= _spelled_address_keys(candidate)
     return keys
 
 

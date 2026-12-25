@@ -34,6 +34,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from control_plane.canonicalizer.target import CanonicalizationError, normalize_fqdn
+
 TOOL = "dnsx"
 ACTION = "dns.resolve"
 IMAGE = "cyberorch/dnsx:local"
@@ -171,6 +173,11 @@ def validate_target(target: str) -> str:
     labels = name.split(".")
     if len(name) > 253 or len(labels) < 2 or not all(_LABEL.match(label) for label in labels):
         raise AdapterError(f"{name!r} is not an fqdn")
+    # The canonicalizer's own rule as well, so that the two cannot disagree (R46, plan item 292).
+    try:
+        normalize_fqdn(name)
+    except CanonicalizationError as exc:
+        raise AdapterError(f"{name!r} is not an fqdn: {exc}") from exc
     return name.lower()
 
 

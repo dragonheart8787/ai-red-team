@@ -64,7 +64,11 @@ from control_plane.api.function_api import execution_constraints
 from control_plane.audit.logger import record_audit
 from control_plane.canonicalizer.authorization import resolve_authorization
 from control_plane.canonicalizer.metadata import resolve_metadata
-from control_plane.canonicalizer.target import CanonicalTarget, normalize_target
+from control_plane.canonicalizer.target import (
+    CanonicalizationError,
+    CanonicalTarget,
+    normalize_target,
+)
 from control_plane.orchestrator import stages
 from control_plane.provenance import graph
 
@@ -258,6 +262,17 @@ def approval_snapshot(
     }, sort_keys=True, default=str))
 
 
+def _stored_target(row: Mapping[str, Any]) -> CanonicalTarget:
+    """The proposal's target as the canonicalizer reads it *now*. One it refuses -- stored before a
+    rule was tightened (R46, plan item 292) -- cannot be approved; it can still be denied."""
+    try:
+        return normalize_target(dict(row["target"]))
+    except CanonicalizationError as exc:
+        raise ApprovalError(
+            f"target_not_canonicalizable: {row['proposal_id']!r} cannot be approved ({exc})"
+        ) from exc
+
+
 def preview_approval(
     conn: Connection, *, proposal_id: str,
     valid_for_seconds: int = DEFAULT_APPROVAL_SECONDS,
@@ -276,7 +291,7 @@ def preview_approval(
     readers would have to learn to ignore.
     """
     row = _load_resolvable(conn, proposal_id)
-    target = normalize_target(dict(row["target"]))
+    target = _stored_target(row)
     resolution = resolve_authorization(
         conn, target=target, action=row["action"],
         authorization=dict(row["authorization"]),
@@ -322,7 +337,7 @@ def grant_approval(
         raise ApprovalError("an approval must name who granted it (§4.4)")
 
     row = _load_resolvable(conn, proposal_id)
-    target = normalize_target(dict(row["target"]))
+    target = _stored_target(row)
     authorization = dict(row["authorization"])
 
     # Fail-closed: the human is approving an escalation, not re-authorizing a
