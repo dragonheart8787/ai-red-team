@@ -269,11 +269,8 @@ def test_S1_the_sets_are_closed_and_every_default_is_off():
     assert dict(allowlist.OPTIONAL_SCOPE_TYPES) == SCOPES
     assert allowlist.REASON_CODES[7:] == ("source_evidence_not_found",)
     assert optional.OFF.names == () and not optional.OFF.http_fingerprint
-    # the sixth laboratory shadow's registration (plan item 289); restored when it is emptied
-    assert run_shadow.REGISTERED_OPTIONAL_ACTIONS == NAMES
-    assert run_shadow.registered().optional_actions == optional.OptionalActions(
-        ("dns.resolve", "web.get", "http.fingerprint"), "10.92.0.3", ("10.92.0.0/29",), (8080,),
-        "10.92.0.8/29", "10.82.0.0/24")
+    assert run_shadow.REGISTERED_OPTIONAL_ACTIONS == ()
+    assert run_shadow.registered().optional_actions == optional.OFF
 
 
 def test_S2_without_it_nothing_a_model_is_given_changes():

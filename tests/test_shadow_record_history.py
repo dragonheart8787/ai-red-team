@@ -140,9 +140,7 @@ def test_a_records_dir_that_is_not_inside_the_repository_is_refused_at_step_1(
 
 def test_the_suggested_records_dir_is_inside_the_repository():
     assert run_shadow.records_dir_outside(RECDIR, ROOT) is None
-    # the sixth laboratory shadow's registration (plan item 289); restored when it is emptied
-    assert run_shadow.REGISTERED_RECORDS_DIR == "docs/D69_SHADOW6_RECORDS/records"
-    assert run_shadow.records_dir_outside(run_shadow.REGISTERED_RECORDS_DIR, ROOT) is None
+    assert run_shadow.REGISTERED_RECORDS_DIR is None        # nothing is registered
 
 
 # == the records directory: not ignored by git (step 2a) ===========================================

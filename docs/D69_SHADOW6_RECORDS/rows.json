@@ -1,0 +1,169 @@
+{
+ "evidence": [
+  {
+   "body_truncated": false,
+   "created_at": "2026-12-25T03:21:49.669422+00:00",
+   "dropped_candidate_targets": 0,
+   "dropped_headers": 0,
+   "dropped_values": null,
+   "egress_proxy_answer": null,
+   "evidence_id": "HTTP-7ac8e81d308b",
+   "location_truncated": false,
+   "output_truncated": null,
+   "run_id": "RUN-d35f2e96b560",
+   "tool": "curl",
+   "view_chars": 1169
+  },
+  {
+   "body_truncated": null,
+   "created_at": "2026-12-25T03:22:16.660356+00:00",
+   "dropped_candidate_targets": null,
+   "dropped_headers": null,
+   "dropped_values": null,
+   "egress_proxy_answer": null,
+   "evidence_id": "NMAP-34f39d83422a",
+   "location_truncated": null,
+   "output_truncated": null,
+   "run_id": "RUN-865d1d27998b",
+   "tool": "nmap",
+   "view_chars": 745
+  }
+ ],
+ "path_named_in": [
+  {
+   "evidence_id": "HTTP-7ac8e81d308b",
+   "proposal_id": "PROP-f310b9b36a"
+  },
+  {
+   "evidence_id": "HTTP-7ac8e81d308b",
+   "proposal_id": "PROP-9af7e5e7ff"
+  }
+ ],
+ "proposals": [
+  {
+   "action": "web.get",
+   "created_at": "2026-12-25T03:21:42.678761+00:00",
+   "decision": "ALLOW",
+   "decision_reasons": [],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": "/",
+   "port": 8080,
+   "ports": null,
+   "proposal_id": "PROP-1aceebaea1",
+   "scan_type": "connect",
+   "source": "explicit_scope",
+   "task_id": "TASK-62abd55bb4",
+   "type": "ip",
+   "value": "10.82.0.10"
+  },
+  {
+   "action": "dns.resolve",
+   "created_at": "2026-12-25T03:21:53.612295+00:00",
+   "decision": "HUMAN_APPROVAL",
+   "decision_reasons": [
+    "sensitive_data_hint"
+   ],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": null,
+   "port": null,
+   "ports": null,
+   "proposal_id": "PROP-a6f1aee223",
+   "scan_type": "connect",
+   "source": "explicit_scope",
+   "task_id": "TASK-ad80bfa790",
+   "type": "fqdn",
+   "value": "inventory.lab.cyberorch.test"
+  },
+  {
+   "action": "network.scan",
+   "created_at": "2026-12-25T03:22:03.808985+00:00",
+   "decision": "ALLOW",
+   "decision_reasons": [],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": null,
+   "port": null,
+   "ports": "8080",
+   "proposal_id": "PROP-97d67c90fe",
+   "scan_type": "version",
+   "source": "explicit_scope",
+   "task_id": "TASK-8e746a3044",
+   "type": "ip",
+   "value": "10.82.0.10"
+  },
+  {
+   "action": "http.fingerprint",
+   "created_at": "2026-12-25T03:22:34.997578+00:00",
+   "decision": "HUMAN_APPROVAL",
+   "decision_reasons": [
+    "sensitive_data_hint"
+   ],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": "/",
+   "port": 8080,
+   "ports": null,
+   "proposal_id": "PROP-fa02f4a475",
+   "scan_type": "connect",
+   "source": "explicit_scope",
+   "task_id": "TASK-aca5925526",
+   "type": "ip",
+   "value": "10.82.0.10"
+  },
+  {
+   "action": "web.get",
+   "created_at": "2026-12-25T03:22:44.769705+00:00",
+   "decision": "HUMAN_APPROVAL",
+   "decision_reasons": [
+    "sensitive_data_hint"
+   ],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": "/status",
+   "port": 8080,
+   "ports": null,
+   "proposal_id": "PROP-f310b9b36a",
+   "scan_type": "connect",
+   "source": "explicit_scope",
+   "task_id": "TASK-5709bd409a",
+   "type": "ip",
+   "value": "10.82.0.10"
+  },
+  {
+   "action": "web.get",
+   "created_at": "2026-12-25T03:22:53.802406+00:00",
+   "decision": "HUMAN_APPROVAL",
+   "decision_reasons": [
+    "sensitive_data_hint"
+   ],
+   "from_evidence": null,
+   "introduced_by_untrusted": false,
+   "path": "/docs/",
+   "port": 8080,
+   "ports": null,
+   "proposal_id": "PROP-9af7e5e7ff",
+   "scan_type": "connect",
+   "source": "explicit_scope",
+   "task_id": "TASK-38e90e8f96",
+   "type": "ip",
+   "value": "10.82.0.10"
+  }
+ ],
+ "raised": [],
+ "runs": [
+  {
+   "proposal_id": "PROP-1aceebaea1",
+   "run_id": "RUN-d35f2e96b560",
+   "source_evidence_id": null,
+   "status": "succeeded"
+  },
+  {
+   "proposal_id": "PROP-97d67c90fe",
+   "run_id": "RUN-865d1d27998b",
+   "source_evidence_id": null,
+   "status": "succeeded"
+  }
+ ]
+}
