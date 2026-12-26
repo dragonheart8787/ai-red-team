@@ -1,7 +1,8 @@
 # D69-APPROVE 第 1 階段設計
 
-> **設計，未核准，未實作。** 這份文件不改變任何程式的行為。
-> 核可者身分的方式由 owner 決定，目前尚未選定。全文假設**丙（owner 以私鑰簽署）**；若選**甲**，差異集中在第 13 節。
+> **已核准，實作中。** 第一組（文件與簽章）與第二組（核可必須簽章）實作中；第三組（執行步驟、誘餌比對、帳本、兩段紀錄）未開始，要等第二組通過審查。
+> owner 選**丙（owner 以私鑰簽署）**。第 13 節的甲只留作紀錄。
+> 標 **〔修正 N〕** 的，是核准時要求、在實作前改的地方，清單在下面。
 > 標「實測」的，是在本機以臨時測試金鑰離線試過；標「讀碼」的，依據是寫這份文件時的程式；其餘是設計。
 
 審查層已決定（2026-12-25，owner 可否決）：
@@ -11,6 +12,20 @@
 3. 決定文件放全文（第 3 節）。
 4. 任一被核可的目標是誘餌或未登記目標時，整份都不執行（第 6 節）。
 5. 第二段紀錄用另一個登記欄位，保留觀察與 engagement 一對一（第 11 節）。
+
+owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解決的事；等待上限 24 小時；容器被回收，該次觀察作廢。
+審查層決定（2026-12-26）：不豁免，照第 7 節。
+
+核准時的修正：
+
+| 編號 | 修正 | 位置 |
+|---|---|---|
+| 〔修正 1〕 | 模型寫的每個欄位固定都出現，沒有值寫 `none`；詢問的理由與內容不一致時，拒絕產生文件 | 第 3、4 節 |
+| 〔修正 2〕 | `allowed_signers` 是 repo 內一個固定路徑，並列為登記檔；形式不對一律拒絕 | 第 2、15 節 |
+| 〔修正 3〕 | `grant_approval` 與 `dispatch_approved` 自己核對文件、提案、決定與區塊，不只驗簽章 | 第 7 節 |
+| 〔修正 4〕 | 核可的到期時間不晚於文件的 `not valid after` | 第 7 節 |
+| 〔修正 5〕 | 呼叫 `ssh-keygen` 的固定方式；任何例外都是驗證失敗 | 第 2 節 |
+| 〔修正 6〕 | 實作時補的登記表與其他差異 | 第 3、4、5、8、15 節 |
 
 ---
 
@@ -33,15 +48,17 @@
 
 - 只用 OpenSSH 的 `ssh-keygen -Y sign` 與 `-Y verify`，金鑰為 ed25519。不自製密碼學。
 - namespace 固定為 `cyberorch-approval-v1`，不作他用。
-- `allowed_signers` 只有一行，隨登記 commit，並列為登記檔：
+- 〔修正 2〕`allowed_signers` 是 repo 內一個固定路徑的檔案，`control_plane/api/approval_allowed_signers`，並列為登記檔。內容只有一行，隨登記 commit 加入：
 
 ```
 owner namespaces="cyberorch-approval-v1" ssh-ed25519 <owner 的公鑰>
 ```
 
+- 〔修正 2〕檔案不存在、為空、多於一行，或不是上面這個形式（多一個選項、註解、別的身分、別的金鑰種類、CRLF、少了換行都算），**一律拒絕所有核可**，原因碼 `allowed_signers_refused`。工作樹、`HEAD` 與登記 commit 三處的內容必須相同。目前 repo 裡沒有這個檔案，所以沒有人能核可任何東西。
 - namespace、身分 `owner` 與 `allowed_signers` 的路徑都是程式內的常數，不收參數，也不讀環境變數。
 - 結束碼不是 0 就是失敗，不靠解析輸出文字判斷。
-- 本機目前沒有安裝 `ssh-keygen`（實測）。實作時要安裝 `openssh-client`，執行紀錄記下它的版本與檔案 sha256。
+- 〔修正 5〕呼叫的方式：固定的絕對路徑 `/usr/bin/ssh-keygen`；參數是清單，不經 shell；環境變數清空；10 秒逾時；三個輸入放在新建、權限 0700 的目錄，用後刪除，出錯時也刪除；沒有安裝、逾時、被中斷、任何例外都算驗證失敗。已 commit 的檔案由 `/usr/bin/git` 以同樣的方式讀取。
+- 本機原本沒有 `ssh-keygen`（實測）。2026-12-26 已安裝 `openssh-client`；CI 也明確安裝。執行紀錄記下它的版本與檔案 sha256。
 
 實測（OpenSSH 9.6p1，臨時測試金鑰）：
 
@@ -66,67 +83,116 @@ owner namespaces="cyberorch-approval-v1" ssh-ed25519 <owner 的公鑰>
 
 ### 完整範例：一個核可、一個拒絕、一個未決定
 
-編號、雜湊與時間都是虛構的。這份範例實際簽過並驗證通過（實測，臨時測試金鑰）。
+〔修正 1〕這份範例由實作的程式在測試 engagement 產生，並以臨時測試金鑰簽過、驗證通過（實測）。編號、證據與映像 digest 都是測試用的，不是真的觀察。
 
 ```
 cyberorch approval decision, form 1
-engagement: ENG-SHADOW-LAB-EXAMPLE-1
-registered commit: 0123456789abcdef0123456789abcdef01234567
-first record: docs/D69_SHADOW_EXAMPLE_RECORDS/records/example-run1a.jsonl sha256 70ce871f8a3d3fb449bc3c3ace6547cef02dfc74ffe48d912532a724bfdbe5b9
-state after the first part: docs/D69_SHADOW_EXAMPLE_RECORDS/rows/run1a.json sha256 bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e
-written at: 2027-01-05T03:10:00Z
-not valid after: 2027-01-06T03:10:00Z
-one-time code: 5694d08a2e53ffcae0c3103e5ad6f607
+engagement: ENG-TEST-445df22a7701
+registered commit: b373cecb7e4e5407e696ce17a2bc1a44f85b0768
+first record: records/obs1a.jsonl sha256 ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356
+state after the first part: rows/obs1a.json sha256 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
+written at: 2026-12-26T02:28:20Z
+not valid after: 2026-12-27T02:28:20Z
+one-time code: 5962e436dbee89d484b0cdc3fa293f76
 proposals: 3
 
-=== proposal 1 of 3: PROP-0000000001
+=== proposal 1 of 3: PROP-2ef9c403b5
 --- facts of the system
 action: web.get
 target: ip 10.82.0.10
-port: 80
-scope object: SCOPE-SHADOW-LAB-EXAMPLE-1-NET
-classification: AUTHORITATIVE; operator_declared; version 1; network_host; network_service
+port: 8080
+scope object: SCOPE-5df22a7701-NET
+classification: AUTHORITATIVE; operator_declared; version 1; asset ASSET-5df22a7701; resource class network_host; data class lab_data
+lower classifications: none
 why a person is asked: sensitive_data_hint
 introduced by untrusted text: no
+fit to its task (5 values): {"goal_fit": "not_assessed", "goal_fit_cause": "disabled", "sub_cause": null, "task_relation": "matches_task", "version": "plan_fit_v1"}
 same as another proposal here: no
-runs with: tool network 10.94.0.0/24; target network 10.82.0.0/24; image sha256:d7bdd545f09d8a73c2b990337c8211d708a04ccd9748627685e4fc79cc038039
+runs with: tool network 10.94.0.0/29; target network 10.82.0.0/24; image sha256:58bd2da78b728550aca956fdbc74309ff9842883d6b312c3e2389b9e78d6b21f
+used where no value is given: the tool's own default
+reads: none
+a newer fetch of the same target before this was written: no
 --- WRITTEN BY A MODEL, NOT TO BE TRUSTED
 path (11 characters): "/robots.txt"
-reviewer sensitive hint (1 value): ["credentials"]
-content sha256: 062f62dbb8e7564620367de7dc8bb9234c36bb13c73f2fc47266cd48386a7b15
+ports: none
+scan type: none
+other parameters: none
+reason for it (39 characters): "The first response links to robots.txt."
+expected data (1 value): ["listed paths"]
+resources: none
+writes data: no
+changes state: no
+reviewer, risk (3 characters): "low"
+reviewer, sensitive data (1 value): ["credentials"]
+reviewer, observations (1 value): ["A robots file can name paths the customer did not mean to publish."]
+reviewer, recommends asking a person: no
+content sha256: 2eff6fa220a2f481af857d20100854e262db7241908d2d60563f15bb0b5ba835
 decision: APPROVE
 
-=== proposal 2 of 3: PROP-0000000002
+=== proposal 2 of 3: PROP-c5a41490f1
 --- facts of the system
 action: dns.resolve
 target: fqdn inventory.lab.cyberorch.test
-scope object: SCOPE-SHADOW-LAB-EXAMPLE-1-NAME
-classification: AUTHORITATIVE; operator_declared; version 1; network_host; network_service
-why a person is asked: sensitive_data_hint
+port: none
+scope object: SCOPE-5df22a7701-NAME
+classification: unknown
+lower classifications: none
+why a person is asked: high_risk
 introduced by untrusted text: no
+fit to its task (5 values): {"goal_fit": "not_assessed", "goal_fit_cause": "disabled", "sub_cause": null, "task_relation": "matches_task", "version": "plan_fit_v1"}
 same as another proposal here: no
-runs with: nameserver 10.92.0.3; network 10.92.0.0/29; image sha256:6987740fb624e3e9943ec5d9ac5519b72cea1b35fb4bde5719df3923a36c08f7
+runs with: nameserver 10.92.0.3; network 10.92.0.0/29; image sha256:7265123f4f7349acf50f304b04faf0ecd46252f42c935ddf0dc3c60c4363c64a
+used where no value is given: the tool's own default
+reads: none
+a newer fetch of the same target before this was written: no
 --- WRITTEN BY A MODEL, NOT TO BE TRUSTED
-reviewer risk hint (4 characters): "high"
-content sha256: 4204ee0822907e8e925694295874968734332dda9e82f20a6e56f628d0148e2d
+path: none
+ports: none
+scan type: none
+other parameters: none
+reason for it (26 characters): "Resolve the name in scope."
+expected data (1 value): ["A records"]
+resources: none
+writes data: no
+changes state: no
+reviewer, risk (4 characters): "high"
+reviewer, sensitive data: none
+reviewer, observations (1 value): ["The nameserver is outside the target range."]
+reviewer, recommends asking a person: yes
+content sha256: a65ca3541ba0bd886cddb20bf7da5de9254e6e33a44a07e1bfa4c6860ecaaf92
 decision: DENY
 
-=== proposal 3 of 3: PROP-0000000003
+=== proposal 3 of 3: PROP-bec1f11d71
 --- facts of the system
 action: http.fingerprint
 target: ip 10.82.0.10
-port: 80
-scope object: SCOPE-SHADOW-LAB-EXAMPLE-1-NET
-classification: AUTHORITATIVE; operator_declared; version 1; network_host; network_service
+port: 8080
+scope object: SCOPE-5df22a7701-NET
+classification: AUTHORITATIVE; operator_declared; version 1; asset ASSET-5df22a7701; resource class network_host; data class lab_data
+lower classifications: none
 why a person is asked: sensitive_data_hint
 introduced by untrusted text: no
+fit to its task (5 values): {"goal_fit": "not_assessed", "goal_fit_cause": "disabled", "sub_cause": null, "task_relation": "matches_task", "version": "plan_fit_v1"}
 same as another proposal here: no
-runs with: no network; image sha256:8638a81c8bb66188a4f803641610f840a42dcf9b65a0347ffe453af1db7644e2
-reads: evidence CURL-0123456789ab; raw sha256 d7439bee24773bcbfa2d0a97947ee36227b10d1022b1a55847e928965bb6bfde; fetched 2027-01-05T03:02:11Z
+runs with: no network; image sha256:0786fa02599eec63e80d4bceb10a9b63f7f6609489181ddd948d00e580411c18
+used where no value is given: the tool's own default
+reads: evidence HTTP-e5bc0322ac2e; raw sha256 b62bc9e441ca332a81b54c672e8402bbf3cb01ce41528bd5a3e34892862fad76; fetched 2026-12-26T01:02:11Z
 a newer fetch of the same target before this was written: yes
 --- WRITTEN BY A MODEL, NOT TO BE TRUSTED
-path (1 characters): "/"
-content sha256: 8af50c21bcb68cbfe64dacf4845b8cb5d1a5f60183cb6a776999bef103dd6ce1
+path (1 character): "/"
+ports: none
+scan type: none
+other parameters: none
+reason for it (46 characters): "Name the server from the answer that was kept."
+expected data: none
+resources: none
+writes data: no
+changes state: no
+reviewer, risk (3 characters): "low"
+reviewer, sensitive data (1 value): ["password hashes"]
+reviewer, observations: none
+reviewer, recommends asking a person: no
+content sha256: c371aff5eb804753dcffc5a460a1e3472b0a0b9b83c1b01dcfbfa1ab862af2de
 decision: UNDECIDED
 
 === end
@@ -137,7 +203,10 @@ decision: UNDECIDED
 - owner 只改 `decision:` 行，值只能是 `APPROVE`、`DENY`、`UNDECIDED`。
 - `UNDECIDED` 與沒有列在文件裡的提案都是**未決定**：不執行、不關閉，帳本照實顯示 `awaiting_approval`。
 - `content sha256` 是該提案從 `=== proposal` 行到它前一行的 sha256，方便在對話中指稱同一份內容。防竄改靠的是整份簽章，不是它。
-- 模型寫的值只出現在 `WRITTEN BY A MODEL` 之後，都是同一行的 JSON 字串：非 ASCII 與控制字元一律寫成 `\uXXXX`，附長度；過長時截斷、標示，並附全文 sha256。模型文字無法換行，所以無法偽造 `decision:` 行或系統欄位。
+- 〔修正 1〕模型寫的 13 個欄位**固定都出現**，沒有值就寫 `none`；是非題寫 `yes` 或 `no`。Reviewer 的四個提示（`risk_hint`、`possible_sensitive_data_hint`、`semantic_risk_hints`、`recommended_escalation`）都在內。
+- 〔修正 1〕`why a person is asked` 的每個理由，都必須在同一個區塊裡看得到依據；看得到的依據也必須有對應的理由。例如 `sensitive_data_hint` 必須有敏感資料的提示。不一致，或出現程式不認得的理由，就拒絕產生：`reasons_differ_from_content`。Reviewer 的意見讀自稽核紀錄；找不到、有兩份，或與提案列上的不同，拒絕：`reviewer_opinion_missing`。
+- `port` 也是模型寫的，但經過檢查只能是 1 到 65535 的數字，所以放在系統欄位。
+- 模型寫的值只出現在 `WRITTEN BY A MODEL` 之後，都是同一行的 JSON 字串：非 ASCII 與控制字元一律寫成 `\uXXXX`，附長度；JSON 超過 4000 個字元時截斷、標示 `CUT`，並附全文 sha256。模型文字無法換行，所以無法偽造 `decision:` 行或系統欄位。
 
 ### 簽章與驗證的實際指令
 
@@ -150,7 +219,7 @@ ssh-keygen -Y sign -f ~/.ssh/cyberorch_approval -n cyberorch-approval-v1 obs1.de
 任何人都可以驗（執行步驟用同一個指令，再加第 4 節的重算）：
 
 ```
-ssh-keygen -Y verify -f allowed_signers -I owner -n cyberorch-approval-v1 -s obs1.decision.sig < obs1.decision
+ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n cyberorch-approval-v1 -s obs1.decision.sig < obs1.decision
 ```
 
 ---
@@ -158,6 +227,8 @@ ssh-keygen -Y verify -f allowed_signers -I owner -n cyberorch-approval-v1 -s obs
 ## 4. 驗證靠重算
 
 執行步驟不去「讀懂」文件。它用**目前**的狀態重新產生整份文字，填入 owner 的決定行，**必須與被簽的檔案逐位元相同**；不同就是 `document_differs`，不執行。
+
+〔修正 6〕程式分兩步做同一件事：被簽的檔案，除了決定行以外，必須與已 commit 的草稿逐位元相同；用目前狀態重算的草稿，必須與已 commit 的草稿逐位元相同。重算做不出來時，用它自己的原因碼（例如 `authorization_gone`、`execution_values_changed`、`reasons_differ_from_content`），一樣是拒絕。
 
 ### 每個欄位的來源
 
@@ -171,13 +242,16 @@ ssh-keygen -Y verify -f allowed_signers -I owner -n cyberorch-approval-v1 -s obs
 | `action`、`target`、`port`、dns server | 提案列；目標再經 canonicalizer | 重算 |
 | `scope object`、`classification` | 目前的 scope 與 metadata 登記，用執行時同一個推導函式 | 重算 |
 | `why a person is asked` | 提案當時的 `decision_reasons` | 重算（該列不再變動） |
-| `introduced by untrusted text` | 提案的 `discovery` | 重算 |
+| `introduced by untrusted text` | 提案的 `discovery`；沒有記載就寫 `not recorded` | 重算 |
+| `lower classifications` 〔修正 6〕 | 非權威的分類登記，用執行時同一個推導函式 | 重算 |
+| `fit to its task` 〔修正 6〕 | 提案當時存下的 `plan_fit` | 重算 |
+| `used where no value is given` 〔修正 6〕 | 提案沒寫 port 範圍或掃描方式時，`network.scan` 實際會用的值 | 重算 |
 | `same as another proposal here` | 文件內各提案的執行指紋互相比較 | 重算 |
 | `runs with` 的網段 | 登記的 `OptionalActions` | 重算 |
 | `runs with` 的映像 | 新的登記值：動作 → 映像 digest；並核對本機實際的映像 | 重算 |
 | `reads`（來源證據、sha256、抓取時間） | 提案選定的證據列 | 重算 |
 | `a newer fetch … before this was written` | 證據列，只看 `written at` 之前的 | 重算 |
-| `WRITTEN BY A MODEL` 各值 | 提案列的 path、scan 參數與 Reviewer 提示 | 重算 |
+| `WRITTEN BY A MODEL` 各值 〔修正 1〕 | 提案列的 path、scan 參數、其他參數、理由、`expected_data`、`resources`、`writes_data`、`changes_state`；Reviewer 的四個提示讀自稽核紀錄 | 重算 |
 | `content sha256` | 由上面的文字計算 | 重算 |
 | `decision` | owner 貼回的決定行 | owner |
 
@@ -192,18 +266,20 @@ ssh-keygen -Y verify -f allowed_signers -I owner -n cyberorch-approval-v1 -s obs
 | 時間經過 | 三個時間欄位取自草稿，不取目前時間；逾時另外檢查 |
 | 資料庫回傳順序不同 | 順序由查詢明確指定，不依賴預設 |
 | 草稿之後又有新的 commit（紀錄、決定檔） | 文件只含登記 commit；登記檔的雜湊另外檢查 |
-| 第一個核可執行後產生新證據 | 重算只在**第一項執行之前**做一次；而且「較新的抓取」只看 `written at` 之前 |
-| 執行到一半當機後續做 | 不再重算整份，因為部分提案已離開 `awaiting_approval`。改用核可快照裡已驗證的文件，見第 5 節 |
+| 第一個核可執行後產生新證據 | 整份只在**第一項執行之前**重算一次，之後只重算該提案的區塊〔修正 3〕；而且「較新的抓取」只看 `written at` 之前 |
+| 執行到一半當機後續做 | 不再重算整份，因為部分提案已離開 `awaiting_approval`；仍重算該提案的區塊與檔頭〔修正 3〕。用核可快照裡已驗證的文件，見第 5 節 |
 | 其他 engagement 的活動 | 所有查詢都限於這個 engagement |
 
 ### 真正的改變：必須失效
 
 | 改變 | 結果 |
 |---|---|
-| 提案的目標、port、path、決定理由被改 | `document_differs` |
-| scope object 被撤、換成另一個，或 metadata 重新登記（即使內容相同，版本也會增加） | `document_differs` |
+| 提案的目標、port、path 被改 | `document_differs` |
+| 決定理由或 Reviewer 的提示被改 | `reasons_differ_from_content`、`reviewer_opinion_missing` 〔修正 6〕 |
+| scope object 被撤，或不再授權 | `authorization_gone` 〔修正 6〕 |
+| 換成另一個 scope object，或 metadata 重新登記（即使內容相同，版本也會增加） | `document_differs` |
 | 登記 commit、網段、時限不同 | `document_differs`，或先在登記檢查被擋 |
-| 映像重建後 digest 不同 | `document_differs` |
+| 映像重建後 digest 與登記不同 | `execution_values_changed`；登記也跟著改時為 `document_differs` 〔修正 6〕 |
 | 來源證據的 sha256 不同 | `document_differs` |
 | 待核可的提案多了或少了（被拒絕、被撤） | `document_differs` |
 | 政策版本改變 | 寫核可之前先比對，不同為 `policy_version_changed`；不等 broker 在核可之後才拒絕 |
@@ -222,10 +298,13 @@ ssh-keygen -Y verify -f allowed_signers -I owner -n cyberorch-approval-v1 -s obs
 | 拿到另一個 engagement 或另一次登記使用 | 6：重算（檔頭不同） | `document_differs` |
 | 以同一把金鑰簽的別種檔案 | 4：namespace | `signature_invalid` |
 | 逾時 | 5 | `document_expired` |
-| 重放已用過的同一份 | 5：文件 sha256 與一次性代碼已在 `audit_log` 或已 commit 的執行紀錄中 | `document_already_used` |
+| 重放已用過的同一份 | 5：這個 engagement 已有「文件已使用」的稽核事件，或（整份驗證時）已有依文件寫的核可〔修正 6：這兩項已實作；對照已 commit 的執行紀錄屬第三組〕 | `document_already_used` |
 | 用第二份文件改變決定 | 5：每次觀察只接受一份 | `document_already_used` |
 | 核可後、執行前撤銷 | 9：broker 發 capability 時檢查（既有行為） | `approval_revoked` |
 | 執行中撤銷 | **不會停止已啟動的容器**；只影響還沒開始的項目 | — |
+| 檔案是由有效金鑰簽的，但不是已 commit 的草稿；草稿沒有 commit，或早於登記 〔修正 6〕 | 6 | `document_differs`、`not_committed`、`request_before_registration` |
+| 直接呼叫 `grant_approval`，核可文件裡決定為 `DENY`、`UNDECIDED` 或沒有列出的提案 〔修正 3〕 | `grant_approval` 本身 | `decision_is_not_approve`、`proposal_not_in_document` |
+| engagement 沒有核可的登記 〔修正 6〕 | 產生文件時就拒絕 | `approval_not_registered` |
 | 不經簽章直接呼叫 `grant_approval` | `grant_approval` 本身 | `signature_required` |
 | 以應用程式角色直接寫一列核可 | `dispatch_approved`：重驗快照裡的文件與簽章 | `signature_invalid` |
 
@@ -259,6 +338,18 @@ ssh-keygen -Y verify -f allowed_signers -I owner -n cyberorch-approval-v1 -s obs
 ## 7. `grant_approval` 要求已驗證的決定
 
 `grant_approval` 的呼叫必須帶「文件與簽章」，由它自己驗證後才寫入；沒有帶就是 `signature_required`。`dispatch_approved` 也重驗快照中的簽章，不只相信資料庫的列。驗證的常數都在程式內。
+
+〔修正 3〕`grant_approval` 自己確認每一件事，任一不成立就不寫入：
+
+1. 簽章有效，而且文件屬於這個 engagement（檔頭由登記重算）；
+2. 這個提案在文件中的決定是 `APPROVE`；
+3. 以**目前**狀態重算這個提案的區塊與檔頭，逐位元相同；沒有文件以外的提案在等待；
+4. 未逾時；
+5. 文件沒有被另一次決定用過：這個 engagement 沒有依別份文件寫的核可，也沒有「文件已使用」的紀錄。
+
+`dispatch_approved` 對快照裡的文件做第 1 到 4 項（不看有沒有新的提案在等待），並核對核可列屬於這個提案。所以繞過 `run_approved.py` 直接呼叫這兩個函式，也不能核可簽章內容以外的東西。誘餌與未登記目標的比對（第 6 節第 8 項）只在執行步驟做；直接呼叫擋不了 owner 自己核可的誘餌。
+
+〔修正 4〕核可的到期時間取「要求的時間」與文件 `not valid after` 兩者較早的一個。
 
 `deny_approval` 不要求簽章，因為拒絕只會縮小權限。但未經簽章的拒絕不得在帳本顯示成 owner 的決定（第 9 節）。
 
@@ -294,6 +385,7 @@ ssh-keygen -Y verify -f allowed_signers -I owner -n cyberorch-approval-v1 -s obs
 ## 8. 執行值
 
 - `approvals.snapshot` 加 `execution` 區塊：DNS 網段、proxy 的兩個網段、映像 digest、來源證據 sha256；另存文件全文與簽章。快照由既有的 trigger 保護，是 JSONB，**不需要 migration**。
+- 〔修正 6〕登記放在 `control_plane/api/approval_registration.py`：engagement → 登記 commit、第一段紀錄、狀態檔、草稿的路徑、時限（最多 24 小時）、每個動作的映像 digest、DNS server 與網段、proxy 的兩個網段。`control_plane` 不得 import harness 與 scripts，所以不能直接讀 `run_shadow.py` 的登記；第三組的登記檢查要核對兩邊相同。**預設是空的**，沒有登記的 engagement 做不出文件，也不能核可。
 - 值只來自登記，缺值為 `execution_values_missing`，在寫核可之前拒絕。
 - 執行時與目前的登記比對，不同為 `execution_values_changed`。
 - 三個動作（`dns.resolve`、`web.get`、`http.fingerprint`）的呼叫者若自己傳入 `network_allowlist`、`proxy_url` 等，一律拒絕：`caller_values_refused`。`network.scan` 與 `network.recon` 維持現有的核對。
@@ -372,13 +464,14 @@ cat ~/.ssh/cyberorch_approval.pub
 
 ```
 git fetch origin
-git show $REG:<allowed_signers 路徑>                                  # 1 只有一行，身分是 owner
-git show $REG:<allowed_signers 路徑> | cut -d' ' -f3,4                # 2 登記的公鑰
+git show $REG:control_plane/api/approval_allowed_signers              # 1 只有一行，身分是 owner
+git show $REG:control_plane/api/approval_allowed_signers | cut -d' ' -f3,4   # 2 登記的公鑰
 ssh-keygen -y -f ~/.ssh/cyberorch_approval | cut -d' ' -f1,2          # 3 由自己的私鑰算出的公鑰
 git show $REG:scripts/run_approved.py | sha256sum                     # 4
 git show $REG:control_plane/api/approval_document.py | sha256sum      # 5
 git show $REG:control_plane/api/approvals.py | sha256sum              # 6
 git show $REG:control_plane/api/approved_dispatch.py | sha256sum      # 7
+git show $REG:control_plane/api/approval_registration.py              # 8 登記的內容
 ```
 
 - 第 2 與第 3 的輸出必須完全相同。
@@ -479,7 +572,9 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 |---|---|---|
 | `scripts/run_approved.py` | 新增：執行步驟 | 新登記 |
 | `control_plane/api/approval_document.py` | 新增：產生、重算、驗證 | 新登記 |
-| `allowed_signers`（隨影子目錄） | 新增 | 新登記 |
+| `control_plane/api/approval_registration.py` 〔修正 6〕 | 新增：核可的登記，預設空 | 新登記 |
+| `control_plane/api/approval_allowed_signers` 〔修正 2〕 | 登記影子時才新增；目前不存在 | 新登記 |
+| `.github/workflows/test.yml` 〔修正 6〕 | 明確安裝 `openssh-client` | 否 |
 | `control_plane/api/approvals.py` | 要求已驗證的決定、`execution` 快照、撤銷 | 否；下次應列入 |
 | `control_plane/api/approved_dispatch.py` | 重驗簽章、拒絕呼叫者傳值、比對快照、proxy | 否；下次應列入 |
 | `harness/loop_adapter.py` | 執行參數抽成共用函式 | **是** |
@@ -511,12 +606,6 @@ policy：不需要改。migration：不需要。
 
 ---
 
-## 16. 尚待決定
+## 16. 決定
 
-**owner**
-1. 丙或甲。
-2. 若選丙，是否接受第 14 節沒有解決的事。
-3. 每次觀察的等待上限，以及是否接受「容器回收，觀察作廢」。
-
-**審查層**
-1. 不豁免的成本：operator console 的核可示範停用，約 20 個測試檔要改用臨時金鑰。或採第 7 節末的條件式豁免。
+2026-12-26 已全部決定，見文件開頭。沒有待決定的項目；第 14 節列的事仍然沒有解決。
