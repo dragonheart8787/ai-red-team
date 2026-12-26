@@ -5,10 +5,14 @@ proposal is here only because OPA decided ``HUMAN_APPROVAL``; this tool never
 adds a judgement of its own about what to show or what to allow.
 
     python scripts/approvals.py --engagement ENG-... list
+    python scripts/approvals.py --engagement ENG-... show [PROP-...]
     python scripts/approvals.py --engagement ENG-... approve PROP-... --scope this_proposal_only
     python scripts/approvals.py --engagement ENG-... deny PROP-... --reason "out of window"
     python scripts/approvals.py --engagement ENG-... watch --interval 30
     python scripts/approvals.py --engagement ENG-... awaiting-dispatch [--older-than 300]
+
+``show`` prints everything a person is asked about, as the decision document has it (D69-APPROVE):
+what the system found, and apart from it what a model wrote. It writes nothing.
 
 ``approve`` records the human's decision and nothing else (D61): no capability is issued until
 the tool is dispatched (``approved_dispatch.dispatch_approved``). ``awaiting-dispatch`` lists
@@ -32,6 +36,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from control_plane.api import approval_document  # noqa: E402
 from control_plane.api.approvals import (  # noqa: E402
     APPROVED_SCOPES,
     ApprovalError,
@@ -90,6 +95,19 @@ def cmd_list(args) -> int:
                  for p in pending], indent=2, sort_keys=True, default=str))
         else:
             print(render(conn, pending))
+    return 0
+
+
+def cmd_show(args) -> int:
+    """The decision document's own text of what waits (D69-APPROVE). Read-only."""
+    try:
+        with engagement_scope(args.engagement) as conn:
+            shown = approval_document.show(
+                conn, engagement_id=args.engagement, proposal_id=args.proposal_id)
+    except approval_document.DocumentRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    print(shown, end="")
     return 0
 
 
@@ -192,6 +210,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("list", help="List proposals awaiting approval.")
 
+    sh = sub.add_parser("show", help="Show all a person is asked about, as the document has it.")
+    sh.add_argument("proposal_id", nargs="?", default=None, help="One proposal; all without it.")
+
     ap = sub.add_parser("approve", help="Approve one proposal.")
     ap.add_argument("proposal_id")
     ap.add_argument("--scope", required=True, choices=APPROVED_SCOPES,
@@ -216,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     load_dotenv()
     return {
-        "list": cmd_list, "approve": cmd_approve,
+        "list": cmd_list, "show": cmd_show, "approve": cmd_approve,
         "deny": cmd_deny, "watch": cmd_watch,
         "awaiting-dispatch": cmd_awaiting_dispatch,
     }[args.command](args)

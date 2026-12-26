@@ -146,9 +146,10 @@ jobs:
           # 4: diagnostics: the candidates apt sees for the two universe packages.
           apt-cache policy nmap ncat
           # 5: the install, unchanged.
-          sudo apt-get install -y --no-install-recommends postgresql-client nmap ncat curl openssl
+          sudo apt-get install -y --no-install-recommends postgresql-client nmap ncat curl openssl openssh-client
           nmap --version | head -1
           openssl version
+          ssh -V
           ncat --version 2>&1 | head -1
           curl --version | head -1
 
