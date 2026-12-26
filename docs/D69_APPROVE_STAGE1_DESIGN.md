@@ -1,6 +1,6 @@
 # D69-APPROVE 第 1 階段設計
 
-> **已核准，實作中。** 第一組（文件與簽章）與第二組（核可必須簽章）已通過審查；第三組 A（執行步驟、誘餌比對）實作中；第三組 B（帳本、兩段紀錄）在 A 之後。
+> **已核准，實作中。** 第一組（文件與簽章）與第二組（核可必須簽章）已通過審查；第三組 A（執行步驟、誘餌比對）與第三組 B（帳本、兩段紀錄）實作中。
 > owner 選**丙（owner 以私鑰簽署）**。第 13 節的甲只留作紀錄。
 > 標 **〔修正 N〕** 的，是核准時要求、在實作前改的地方，清單在下面。
 > 標「實測」的，是在本機以臨時測試金鑰離線試過；標「讀碼」的，依據是寫這份文件時的程式；其餘是設計。
@@ -30,6 +30,8 @@ owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解
 | 〔修正 8〕 | 審查第二組時的決定：執行步驟只接受封閉清單；漏列的測試檔；R51、R52 | 第 6、14、15 節 |
 | 〔修正 9〕 | commit A 之後讀碼發現：capability 發出後程序中斷，下一個呼叫會不重驗簽章就派送，且用呼叫者的網路 | 第 7 節 |
 | 〔修正 10〕 | 第三組 A：沒有核可的 capability 只發給政策決定為 `ALLOW` 的提案；核可後用登記的映像 id 執行；執行步驟的檔案、續做與「沒有文件」的紀錄 | 第 5、6、7、8、14、15 節 |
+| 〔修正 11〕 | 第三組 B：帳本多出的狀態值與說明文字的位置；兩份登記的一致檢查；第二段的啟動條件；兩段分開的判讀；README 的 owner 步驟 | 第 9、11、15 節 |
+| 〔修正 12〕 | 第三組 B 的偵測與審查：漏列的測試檔；登記的五個開關必須是真正的布林值；一處型別註解；清單外格子的規則 | 第 11、15 節 |
 
 ---
 
@@ -437,6 +439,18 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 | 核可過期、撤銷 | `HUMAN_APPROVAL:approval_expired`、`HUMAN_APPROVAL:approval_revoked` |
 | 其他失敗 | `HUMAN_APPROVAL:<封閉原因碼>`，集合外為 `other` |
 
+〔修正 11〕上表之外，帳本還會出現這些值，都來自系統欄位：
+
+| 狀態 | 顯示 |
+|---|---|
+| 核可後執行，但證據裡的回應是 egress proxy 自己的（R47） | `HUMAN_APPROVAL:<egress_proxy_ 開頭的代碼>`，不是 `executed` |
+| 已開始，還沒有結果 | `HUMAN_APPROVAL:dispatch_in_progress_or_unknown_outcome` |
+| 已開始，確定不會有結果 | `HUMAN_APPROVAL:unknown_outcome` |
+| 核可還在，但時間已過或已撤銷，提案尚未關閉 | `approval_expired`、`approval_revoked` |
+
+- 開關是 `REGISTERED_LEDGER_APPROVALS`，要與 `REGISTERED_SUPERVISOR_TASK_LEDGER` 一起開。同一個任務有多個提案時，看最後一個已決定的。
+- 說明文字在 header 的 `task_ledger_outcomes`（`supervisor_base.LEDGER_OUTCOMES`），**只在開關開啟時出現**，不在 schema，也不在 system prompt，所以開啟時三個 digest 也不變。模型看得到的每個 `outcome` 值都恰好對應一則說明，有格子檢查。
+
 - **`dedup_hit` 不當作 `executed`。** 執行紀錄寫 `dedup_hit` 與舊的 run 編號，判讀分開計數，不算新證據。同一份文件裡重複的提案，owner 簽之前就會看到 `same as another proposal here: yes`。
 - 人寫的理由不進 prompt，也不進決定文件。
 - `scripts/approvals.py show <提案>` 用產生文件的同一個函式，所以畫面與被簽的內容不會有兩種版本。
@@ -466,6 +480,15 @@ REGISTERED_CONTINUATIONS = {"obs1b.jsonl": "obs1a.jsonl", …}      # 第二段�
 - 第二段的 engagement 由它的第一段推得，不另外寫，所以不會寫成不同的。
 - 第二段啟動前，要有同一次觀察的執行紀錄（含「沒有任何核可」的紀錄）。
 - 判讀把兩段分開計數；觀察單位仍是 engagement。owner 的決定是輸入，不是結果。
+
+〔修正 11〕實作時定下的細節：
+
+- 「有執行紀錄」是指最後一份執行紀錄（`X.approved.jsonl`，或續做的那份）已 commit、屬於同一個 engagement 與同一個登記 commit，而且 footer 的結束碼是 0。否則第二段不啟動，原因碼 `execution_record_missing`。因誘餌硬停止的觀察因此沒有第二段。
+- `approval_registration.py` 不能讀 `run_shadow.py` 的常數，所以同樣的值寫了兩次。`run_shadow.py` 的登記檢查逐項比對：登記 commit、engagement、第一段紀錄、DNS 與網路值、開啟的動作都有映像、期限、路徑形狀、簽章者檔案列在登記檔內。不同就是 `registrations_differ`；執行步驟走同一個檢查。
+- `approval_registration.py` 內含登記 commit，所以它自己不可能列在登記檔裡（那個 commit 之前還沒有它的內容）。執行紀錄記下它的雜湊；owner 在第 12.2 節第 8 項讀它。
+- 第二段紀錄的 header 有 `continues`。判讀需要第一段結束時的資料列（`--first-rows`）與執行紀錄（`--executed`）：第一段、執行步驟、第二段各自計數，另有跨兩段的 R1、R6、R15。
+- 〔修正 12〕登記的五個開關（`REGISTERED_DRY_RUN`、`REGISTERED_SMOKE`、`REGISTERED_SHADOW`、`REGISTERED_SUPERVISOR_TASK_LEDGER`、`REGISTERED_LEDGER_APPROVALS`）必須是 `True` 或 `False` 本身。其他值（例如 `"off"`，它會被當成開啟）一律 `not_registered`，訊息寫明常數。這是 `registration_problems` 的第一項檢查，在「登記為空」與任何依開關分支的判斷之前；影子、執行步驟與分析都走同一個函式。
+- README 的步驟可以標 `by=owner`。檢查程式（`check_registration.py`）用臨時金鑰，在另一個 clone 裡逐字執行這些步驟，用完刪除金鑰。
 
 ---
 
@@ -620,6 +643,7 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 | `harness/stop_events.py` | 比對的鍵供執行步驟共用 | **是** |
 | `agents/llm/supervisor_base.py` | 開關開啟時的說明文字 | **是** |
 | `scripts/run_shadow.py` | 帳本開關、第二段紀錄、映像 digest 的登記 | 否（雜湊在紀錄的 header） |
+| `scripts/run_harness.py` 〔修正 12〕 | 只改一處參數的型別註解（兩個函式）：帳本開關也可以是 `with_approvals`。不改行為 | **是** |
 | `scripts/approvals.py` | `approve` 拒絕；新增 `show`、`revoke` | 否 |
 | `operator_console/`（含頁面） | 核可回 409 與說明；`control_plane/web/` 不改〔修正 7〕 | 否 |
 | `scripts/shadow_lab/engagement_reading.py`、`check_registration.py` | 兩段分開判讀；檢查包含執行步驟 | 否；下次應列入 |
@@ -642,6 +666,9 @@ policy：不需要改。migration：不需要。
 | `test_d69_ledger.py`、`test_d69_disclose.py` | 帳本值與 digest；開關關閉時應不變 |
 | `test_shadow_stop_events.py` | 誘餌比對抽出共用 |
 | `test_shadow_registration_check.py` | 登記欄位增加時的比對清單 |
+| `test_shadow_runner_cli_version.py` 〔修正 12〕 | 原先漏列：固定拒絕原因碼的數量，31 改為 33（多了 `registrations_differ`、`execution_record_missing`）。其餘斷言不變 |
+
+〔修正 12〕清單外的格子，只有兩種可以直接改並逐一列出：封閉清單多了成員而改變的數量（該格仍鎖住完整數量），以及檔案登記表、階段詞彙表為新檔加一筆。條件是斷言的種類不變、沒有刪除或放寬檢查、沒有改產品程式。其他情況先停下回報。
 
 含 `PREREGISTERED` 區塊的檔案，區塊不改；行為真的改變的格子要另開。實際清單以實作前的全量偵測為準。
 

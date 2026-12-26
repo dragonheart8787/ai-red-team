@@ -12,7 +12,9 @@ not exist and no step made it; this form is so that the check can find that.
   steps are in this order;
 - `exit=0,13,14`: the exit codes it may end with; 0 when it is not there;
 - `check=no`: the check does not carry it out and lists it as not checked. Only for `git push` and
-  `git fetch`.
+  `git fetch`;
+- `by=owner` (plan item 305): the owner's, on their own computer, only in a registration of
+  approvals. See below.
 
 A block is one `bash -eu -o pipefail -c`, in the root of the repository, with nothing on its stdin:
 a command that asks on a terminal ends there, so an enrolment and a withdrawal have `--yes`, which
@@ -41,6 +43,19 @@ with WORK an empty directory outside the repository, no engagement enrolled and 
 whole output goes to the review layer with the registration. It prints the one registered value that
 differs in the clone, `shadow_factory`, and the names of those that are equal. What it does not show
 is in the program's docstring.
+
+## The owner's steps
+
+A registration that has approvals (`control_plane/api/approval_registration.py`) has steps of the
+owner's between the two parts of an observation (`docs/D69_APPROVE_STAGE1_DESIGN.md`, section 12).
+They are typed one after the other in the owner's own clone: no `-e`, and the exit code is the last
+command's. `$REQ` is the commit of the request and `$REG` the registered commit; both are told to
+the owner and are not place holders of this file. The files such a step `makes` are what the agent
+writes from the words the owner pastes back: the decision lines, and the signature.
+
+The check carries them out with a key it makes and deletes, in a clone of its clone, with the
+registered commit replaced in both registrations by one that has that key. `--owner-decides` gives
+the words, one list for each observation: `--owner-decides APPROVE,DENY,UNDECIDED`.
 
 ## The steps of a shadow with three observations
 
