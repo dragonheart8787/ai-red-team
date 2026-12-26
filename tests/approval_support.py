@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import atexit
 import dataclasses
+import functools
 import hashlib
 import itertools
 import shutil
@@ -36,6 +37,7 @@ from control_plane.policy.merge import ALLOW, PolicyLayer, merge_policy
 from control_plane.state.db import engagement_scope
 from tests.helpers import committing_scope
 from tests.task_support import attach_task
+from tool_gateway.sandbox import DockerSandbox
 
 ACTIONS = ("network.scan", "network.recon", "dns.resolve", "web.get", "http.fingerprint")
 DNS_SERVER, DNS_NET = "10.92.0.3", "10.92.0.0/29"
@@ -44,9 +46,14 @@ RANGE, HOST, NAME = "10.82.0.0/24", "10.82.0.10", "inventory.lab.cyberorch.test"
 RECORD, STATE, REQUEST = "records/obs1a.jsonl", "rows/obs1a.json", "decisions/obs1.request"
 
 
+@functools.cache
 def image_id(reference: str) -> str:
-    """The id the stand-in for Docker gives an image: made of its name."""
-    return "sha256:" + hashlib.sha256(reference.encode()).hexdigest()
+    """The id of the image this machine has by that name, which is what an approved proposal is run
+    with; without one, an id made of the name."""
+    try:
+        return DockerSandbox().client().images.get(reference).id
+    except Exception:  # noqa: BLE001 - no image or no Docker: nothing will be started with it
+        return "sha256:" + hashlib.sha256(reference.encode()).hexdigest()
 
 
 _KEYS: dict[str, Path] = {}

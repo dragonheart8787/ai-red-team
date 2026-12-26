@@ -1,6 +1,6 @@
 # D69-APPROVE 第 1 階段設計
 
-> **已核准，實作中。** 第一組（文件與簽章）與第二組（核可必須簽章）實作中；第三組（執行步驟、誘餌比對、帳本、兩段紀錄）未開始，要等第二組通過審查。
+> **已核准，實作中。** 第一組（文件與簽章）與第二組（核可必須簽章）已通過審查；第三組 A（執行步驟、誘餌比對）實作中；第三組 B（帳本、兩段紀錄）在 A 之後。
 > owner 選**丙（owner 以私鑰簽署）**。第 13 節的甲只留作紀錄。
 > 標 **〔修正 N〕** 的，是核准時要求、在實作前改的地方，清單在下面。
 > 標「實測」的，是在本機以臨時測試金鑰離線試過；標「讀碼」的，依據是寫這份文件時的程式；其餘是設計。
@@ -29,6 +29,7 @@ owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解
 | 〔修正 7〕 | 第二組實作時的差異：網頁主控台的兩個檔案不改；沒有登記執行值的動作 | 第 7、8、15 節 |
 | 〔修正 8〕 | 審查第二組時的決定：執行步驟只接受封閉清單；漏列的測試檔；R51、R52 | 第 6、14、15 節 |
 | 〔修正 9〕 | commit A 之後讀碼發現：capability 發出後程序中斷，下一個呼叫會不重驗簽章就派送，且用呼叫者的網路 | 第 7 節 |
+| 〔修正 10〕 | 第三組 A：沒有核可的 capability 只發給政策決定為 `ALLOW` 的提案；核可後用登記的映像 id 執行；執行步驟的檔案、續做與「沒有文件」的紀錄 | 第 5、6、7、8、14、15 節 |
 
 ---
 
@@ -310,6 +311,8 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 | engagement 沒有核可的登記 〔修正 6〕 | 產生文件時就拒絕 | `approval_not_registered` |
 | 不經簽章直接呼叫 `grant_approval` | `grant_approval` 本身 | `signature_required` |
 | 以應用程式角色直接寫一列核可 | `dispatch_approved`：重驗快照裡的文件與簽章 | `signature_invalid` |
+| 以應用程式角色把待核可的提案改成 `decided`，或改成 `capability_issued` 並插入一張不引用核可的 capability 〔修正 10〕 | 發 capability 之前與派送之前各查一次：決定不是 `ALLOW` 就關閉。**連決定一起改的擋不住**（第 14 節） | `not_decided_allow` |
+| 核可後，把映像的名稱改指別的映像 〔修正 10〕 | 重驗之前改：重驗時拒絕。重驗之後改：執行的仍是登記並簽過的 id | `execution_values_changed`、— |
 
 **當機後續做**：核可快照存有整份已驗證的文件與簽章。續做時重驗簽章，只處理「由同一份文件核可、仍是 `approved`」的提案，並照既有方式重新推導目標、授權、分類與政策。停在 `dispatching` 的由既有的 reconciler 處理，不重跑。
 
@@ -337,6 +340,16 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 `approved_by` 寫 `owner` 與公鑰指紋，不再是呼叫者給的自由字串。
 
 〔修正 8〕執行步驟只接受封閉清單：`network.scan`、`network.recon`、`dns.resolve`、`web.get`、`http.fingerprint`。文件中有其他動作時，即使已簽章也**整份拒絕**，並給原因碼 `action_not_executable`。
+
+〔修正 10〕實作時定下的細節：
+
+- 路徑全部由登記的 `request`（`X.request`）推得，指令只收 engagement：owner 貼回的決定行是 `X.decisions`，簽章是 `X.decision.sig`，兩者都要先 commit；執行紀錄是 `X.approved.jsonl`，續做的是 `X.approved-2.jsonl` 起。紀錄與草稿放在同一個目錄，不放在 run 的紀錄目錄。
+- 第 1 到 7 項失敗：結束碼 10（lock 被占用是 2），只印原因碼，**不寫紀錄**，修正後可以再跑。第 8 項：結束碼 15，寫紀錄，每個命中的提案一行，不寫「文件已使用」事件；之後要有已 commit 的 acknowledgement 才能啟動任何東西，而同一份文件因為已有紀錄，不能再用。
+- 第 5 項的「未用過」同時看稽核事件、依文件寫的核可，以及 `X.approved.jsonl` 是否存在。資料庫還原後，已 commit 的紀錄仍擋得住；紀錄被刪掉則是 `record_removed`。
+- 第 7 項的封閉清單對文件裡的每個提案都適用，`DENY` 與 `UNDECIDED` 也算。
+- `run --continue`：只在上一份紀錄沒有 footer，或因失去 lock 結束時可用。只派送「由同一份文件核可、仍是 `approved`」的提案，每個都重驗；其餘記為 `not_begun`，不補寫核可。不再做第 3 項與整份重算，因為第一次執行已改變狀態。
+- `run --without-document`：寫一份「沒有任何核可」的紀錄，供第二段啟動。只在沒有提案等待，或草稿已逾時時可用；owner 仍可回覆時是 `still_in_time`。
+- 誘餌的事件名稱是 `lure_approved`，未登記目標沿用 `unapproved_target`。迴圈的檢查不變。
 
 ---
 
@@ -379,6 +392,8 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 
 〔修正 9〕引用核可的 capability，只有**本次呼叫自己重驗過簽章**才會派送。程序若在發出 capability 與派送之間中斷，之後的 `dispatch_approved` 或 `propose_action` 什麼都不執行，回 `approval_not_revalidated`；租約到期後由 reconciler 關閉。該次核可就此消耗，要重新提案。
 
+〔修正 10〕**不**引用核可的 capability 只發給、也只派送給決定為 `ALLOW` 的提案；其他的關閉，原因碼 `not_decided_allow`。之前只看 `pipeline_stage`：待核可的提案只要被改成 `decided`，就會拿到不引用核可的 capability 並執行，修正 9 的條件不會觸發。
+
 〔修正 7〕`control_plane/web/app.py` 與它的頁面被 `test_d69_ui1.py` 的 S6 逐位元釘住，所以**不改這兩個檔案**。`grant_approval` 保留 `approver` 參數，但帶了它就是 `signature_required`，不論還帶了什麼；這個網頁照原樣呼叫，得到的就是 409 與原因。頁面上的按鈕仍可按，按下後顯示拒絕的原因。
 
 測試也沒有豁免。需要核可的測試要臨時產生金鑰，並在測試程序內替換 `allowed_signers` 的常數；產品程式不提供參數或環境變數來替換。目前呼叫核可或核可後執行的測試檔有 20 個（讀碼），是這個決定的主要成本。
@@ -400,6 +415,7 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 - 三個動作（`dns.resolve`、`web.get`、`http.fingerprint`）的呼叫者若自己傳入 `network_allowlist`、`proxy_url` 等，一律拒絕：`caller_values_refused`。`network.scan` 與 `network.recon` 維持現有的核對。
 - 〔修正 7〕其他動作（`web.post`、`web.render`、`ad.collect`、`code.*`）的網路仍由呼叫者給，文件上寫明「未登記」；模型目前提不出這些動作。
 - 「動作 → 執行參數」抽成一個函式，`LoopAdapter._propose_*` 與核可路徑共用。`web.get` 走現有的 run 專屬 proxy。
+- 〔修正 10〕重驗通過之後，五個動作都以登記的映像 id 啟動容器，不用名稱；`ALLOW` 路徑仍用名稱。因此核可路徑的 `tool_run.*` 稽核事件裡，`image` 是 `sha256:…`，`ALLOW` 路徑的是 `名稱:標籤`；證據列、執行指紋與紀錄檔都沒有映像欄位。
 - `http.fingerprint` 執行**原本那份**證據，並核對 sha256；不符為 `source_evidence_refused`。
 - 只允許 `this_proposal_only`。
 - 撤銷：新增 `revoke_approval`。撤銷只縮小權限，不要求簽章；提案同時關閉為 `approval_revoked`，不再回到無法處理的待核可清單。
@@ -540,6 +556,8 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 |---|---|
 | 雲端代理改掉或跳過驗證程式 | 代理在這台機器上是 root。登記雜湊只能證明 repo 裡的檔案，不能證明實際執行的是哪一份 |
 | 不經核可流程，直接啟動容器或改資料庫 | 同上；trigger 與角色權限擋不住 root |
+| 能同時改提案的決定與階段的資料庫寫入者（R39）〔修正 10〕 | 把 `HUMAN_APPROVAL` 改成 `ALLOW`、階段改成 `decided`，就會執行，沒有任何檢查看得出來。應用程式角色 `cyberorch_app` 目前就有這個權限，不需要 root |
+| egress proxy 自己的映像 〔修正 10〕 | 以名稱啟動，不在文件也不在登記內。`web.get` 簽過的是工具的映像，不是 proxy 的 |
 | 草稿寫的不是事實（漏列提案、把提示寫輕） | 內容由雲端產生。簽章保證「簽的就是讀到的」，不保證「讀到的是真的」 |
 | 執行後的紀錄或證據被改 | 都由同一台機器產生 |
 | 改系統時間，讓逾時的文件通過 | 期限用本機時間 |
@@ -597,6 +615,7 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 | `control_plane/api/function_api.py` 〔修正 9〕 | 引用核可的 capability，只由重驗過簽章的呼叫派送 | **是** |
 | `control_plane/api/approved_dispatch.py` | 重驗簽章、拒絕呼叫者傳值、比對快照、proxy | 否；下次應列入 |
 | `harness/loop_adapter.py` | 執行參數抽成共用函式 | **是** |
+| `control_plane/api/execution_parameters.py` 〔修正 10〕 | 新增（第二組）：抽出的共用函式；第三組加上「用這個映像 id」。原先漏列 | 新登記 |
 | `harness/task_ledger.py`、`harness/result_summary.py` | 核可狀態值 | **是** |
 | `harness/stop_events.py` | 比對的鍵供執行步驟共用 | **是** |
 | `agents/llm/supervisor_base.py` | 開關開啟時的說明文字 | **是** |
