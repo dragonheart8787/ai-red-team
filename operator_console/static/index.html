@@ -65,7 +65,7 @@
 
 <template id="tpl-actions">
   <div class="actions">
-    <button id="approve" type="button" class="button primary">
+    <button id="approve" type="button" class="button primary" disabled aria-describedby="approve-why">
       <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
       <span>批准</span>
     </button>
@@ -74,6 +74,7 @@
       <span>拒絕</span>
     </button>
   </div>
+  <p id="approve-why">這裡不能批准：批准需要 owner 在決定文件上簽名（signature_required）。拒絕不需要簽名。</p>
 </template>
 
 <script src="/assets/app.js"></script>

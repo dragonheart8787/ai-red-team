@@ -36,6 +36,7 @@ from control_plane.policy.merge import ALLOW, PolicyLayer, merge_policy
 
 # D60: propose_action opens its own transactions, one per stage, so what a test sets up
 # first must be committed -- as it is in production. See tests/helpers.committing_scope.
+from tests.approval_support import approve, signing  # noqa: F401
 from tests.helpers import committing_scope as engagement_scope
 from tests.task_support import attach_task
 from tool_gateway.adapters import http_post
@@ -369,10 +370,8 @@ def test_the_approval_route_carries_and_describes_the_same_body(engagement_id, r
     assert pending[0]["target"]["body"] == FORM_BODY
 
     # ...and the capability granted from it carries the very same one.
-    with engagement_scope(engagement_id) as conn:
-        approvals.grant_approval(
-            conn, engagement_id=engagement_id, proposal_id=outcome.proposal_id,
-            approver="alice", approved_scope="this_proposal_only")
+    # D69-APPROVE, plan item 302: signed
+    approve(engagement_id, outcome.proposal_id)
     # D61: the grant issues nothing; the capability is issued when the tool is dispatched.
     from control_plane.api.approved_dispatch import dispatch_approved
 

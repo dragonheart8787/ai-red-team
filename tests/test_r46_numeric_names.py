@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import text
 
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import EngagementManager, committing_scope
 
 # BEGIN PREREGISTERED
@@ -422,17 +423,16 @@ def _stage(eid, pid):
 
 
 def _grant(eid, pid):
-    from control_plane.api.approvals import grant_approval
-    with committing_scope(eid) as conn:
-        return grant_approval(conn, engagement_id=eid, proposal_id=pid, approver="test-approver",
-                              approved_scope="this_proposal_only")
+    from tests.approval_support import approve
+    # D69-APPROVE, plan item 302: signed, and no network of the caller's below
+    return approve(eid, pid)
 
 
 def _dispatch(eid, pid):
     from control_plane.api.approved_dispatch import dispatch_approved
     sandbox = _Sandbox()
     return dispatch_approved(engagement_id=eid, proposal_id=pid, policy=_policy(),
-                             sandbox=sandbox, network_allowlist=[DNS_NET]), sandbox
+                             sandbox=sandbox), sandbox
 
 
 def test_L1_one_that_waits_is_listed_cannot_be_approved_and_can_be_denied(waiting):

@@ -28,6 +28,7 @@ owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解
 | 〔修正 6〕 | 實作時補的登記表與其他差異 | 第 3、4、5、8、15 節 |
 | 〔修正 7〕 | 第二組實作時的差異：網頁主控台的兩個檔案不改；沒有登記執行值的動作 | 第 7、8、15 節 |
 | 〔修正 8〕 | 審查第二組時的決定：執行步驟只接受封閉清單；漏列的測試檔；R51、R52 | 第 6、14、15 節 |
+| 〔修正 9〕 | commit A 之後讀碼發現：capability 發出後程序中斷，下一個呼叫會不重驗簽章就派送，且用呼叫者的網路 | 第 7 節 |
 
 ---
 
@@ -376,6 +377,8 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 | `control_plane/web/app.py` | `POST …/approve` 以自由填寫的 `approver` 核可 | 一律 409，內容為 `signature_required`，不寫入。預覽、清單與拒絕照舊 |
 | `operator_console/app.py` | 只收 `ENG-SIM-` 加 12 位十六進位；以 `operator-ui` 核可 | 核可一律 409，內容為 `signature_required`。模擬的誘餌情境仍會停在待核可，拒絕仍可用；**在畫面上按核可並繼續執行的示範不再可用**，頁面要改為說明原因 |
 
+〔修正 9〕引用核可的 capability，只有**本次呼叫自己重驗過簽章**才會派送。程序若在發出 capability 與派送之間中斷，之後的 `dispatch_approved` 或 `propose_action` 什麼都不執行，回 `approval_not_revalidated`；租約到期後由 reconciler 關閉。該次核可就此消耗，要重新提案。
+
 〔修正 7〕`control_plane/web/app.py` 與它的頁面被 `test_d69_ui1.py` 的 S6 逐位元釘住，所以**不改這兩個檔案**。`grant_approval` 保留 `approver` 參數，但帶了它就是 `signature_required`，不論還帶了什麼；這個網頁照原樣呼叫，得到的就是 409 與原因。頁面上的按鈕仍可按，按下後顯示拒絕的原因。
 
 測試也沒有豁免。需要核可的測試要臨時產生金鑰，並在測試程序內替換 `allowed_signers` 的常數；產品程式不提供參數或環境變數來替換。目前呼叫核可或核可後執行的測試檔有 20 個（讀碼），是這個決定的主要成本。
@@ -591,6 +594,7 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 | `control_plane/api/approval_allowed_signers` 〔修正 2〕 | 登記影子時才新增；目前不存在 | 新登記 |
 | `.github/workflows/test.yml` 〔修正 6〕 | 明確安裝 `openssh-client` | 否 |
 | `control_plane/api/approvals.py` | 要求已驗證的決定、`execution` 快照、撤銷 | 否；下次應列入 |
+| `control_plane/api/function_api.py` 〔修正 9〕 | 引用核可的 capability，只由重驗過簽章的呼叫派送 | **是** |
 | `control_plane/api/approved_dispatch.py` | 重驗簽章、拒絕呼叫者傳值、比對快照、proxy | 否；下次應列入 |
 | `harness/loop_adapter.py` | 執行參數抽成共用函式 | **是** |
 | `harness/task_ledger.py`、`harness/result_summary.py` | 核可狀態值 | **是** |

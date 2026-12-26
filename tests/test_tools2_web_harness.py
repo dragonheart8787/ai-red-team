@@ -29,6 +29,8 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import text
 
+from control_plane.api.approval_document import DocumentRefused
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import EngagementManager, committing_scope, ensure_test_baseline, make_engagement
 from tests.test_harness_h5c2_entry import world  # noqa: F401 - a fixture (S6)
 from tests.test_harness_h5c2_support import enrolled
@@ -994,21 +996,40 @@ def test_K1_only_the_targets_own_classification_lets_it_run(engagement_id, class
 
 # -- D: a person's approval -----------------------------------------------------------------------
 
-def test_D1_an_approved_web_get_says_why_it_did_not_run(lab_engagement):
+def test_D1_an_approved_web_get_says_why_it_did_not_run(lab_engagement, signing):  # noqa: F811
+    """Replaced by D69-APPROVE (plan item 302): the run it could not have, for want of a proxy, it
+    now has from what is registered. Where no networks are registered it cannot be approved, and
+    says why."""
+    from control_plane.api.approvals import ApprovalError
+    from tests.scheduler_support import approve
+    _new()
+    eid = lab_engagement.eid
+    signing.desk.register(eid, web_tool_network=None, web_target_network=None)
+    asked = lab_engagement.propose(_Stand(), reviewer=_reviewer(sensitive_hint=("pii",)))
+    assert asked.decision == "HUMAN_APPROVAL", asked
+    with pytest.raises(DocumentRefused, match="execution_values_missing"):
+        signing.desk.signed(eid)
+    with pytest.raises(ApprovalError):
+        approve(eid, asked.proposal_id)
+    assert lab_engagement.stages() == [("awaiting_approval", None)]
+    assert lab_engagement.runs() == []
+
+
+def test_D1_an_approved_web_get_runs_with_the_registered_networks(
+        lab_engagement, signing):  # noqa: F811
     from control_plane.api.approved_dispatch import dispatch_approved
     from tests.scheduler_support import approve
     stand, eid = _Stand(), lab_engagement.eid
+    signing.desk.register(eid, web_tool_network=TOOL_NET, web_target_network=SCOPE)
     asked = lab_engagement.propose(stand, reviewer=_reviewer(sensitive_hint=("pii",)))
-    assert asked.decision == "HUMAN_APPROVAL", asked
     approve(eid, asked.proposal_id)
     outcome = dispatch_approved(engagement_id=eid, proposal_id=asked.proposal_id,
                                 policy=_policy(), sandbox=stand)
-    assert not outcome.executed and outcome.evidence_id is None
-    assert outcome.failure == "egress_proxy_required"
-    refused = _audit(eid, "tool_run.refused")
-    assert [list(row["reasons"]) for row in refused] == [["egress_proxy_required"]]
-    assert lab_engagement.stages() == [("closed", "egress_proxy_required")]
-    assert stand.calls == [] and lab_engagement.runs() == []
+    assert outcome.executed and outcome.evidence_id, outcome
+    (started,) = stand.starts
+    assert (tuple(started["tool_side"]), tuple(started["target_side"])) == ((TOOL_NET,), (SCOPE,))
+    assert len(stand.runs) == 1 and stand.cleaned()
+    assert lab_engagement.stages() == [("recorded", "succeeded")]
 
 
 # -- L: the ledger --------------------------------------------------------------------------------

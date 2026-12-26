@@ -29,6 +29,7 @@ from control_plane.scheduler import vocab
 from control_plane.scheduler.service import Scheduler
 from control_plane.state.db import scheduler_reader_scope
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import committing_scope
 from tool_gateway.sandbox import DEFAULT_IMAGE, DockerSandbox, SandboxResult
 
@@ -101,8 +102,7 @@ def test_a_skip_does_not_hide_a_dispatchable_proposal_beside_it(enrolled):
     eid, registry = enrolled
     narrow = sup.register_scope(registry, type="cidr", value="10.96.65.16/30")
     wide = sup.register_scope(registry, type="cidr", value="10.96.65.64/26")
-    stuck = sup.approved_proposal(eid, narrow, host="10.96.65.18")
-    fine = sup.approved_proposal(eid, wide, host="10.96.65.70")
+    stuck, fine = sup.approved_proposals(eid, (narrow, "10.96.65.18"), (wide, "10.96.65.70"))
     sandbox = RecordingSandbox()
 
     with sup.running(sandbox) as sched:

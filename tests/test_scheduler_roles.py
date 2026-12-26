@@ -29,6 +29,7 @@ from control_plane.state.db import (
     scheduler_state_writer_scope,
 )
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tool_gateway.registry import ADAPTERS
 
 READER, ADMIN, WRITER = "scheduler_reader", "scheduler_admin", "scheduler_state_writer"

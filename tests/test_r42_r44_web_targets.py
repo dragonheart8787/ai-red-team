@@ -32,6 +32,7 @@ from harness.observations import (
     read_evidence_window,
 )
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.task_support import attach_task
 from tests.test_d69_nc13 import _owner_without_forced_rls
 from tests.test_recon2_whatweb import MEASURED, _Exploding, _Sandbox
@@ -483,7 +484,27 @@ def test_P4_another_host_a_run_names_is_introduced(where, engagement_id, registr
     assert found["introduced_by_untrusted"] is True
 
 
-def test_P5_a_run_a_person_approved_establishes_nothing(engagement_id, registry):
+class _ProxiedSandbox(_Sandbox):
+    """The same constant, with a proxy of the run's own: what an approved web.get asks for."""
+
+    def start_egress_proxy(self, **kwargs):
+        from tool_gateway.sandbox import ProxyEndpoint
+        return ProxyEndpoint(container_id="c", name="n", url="http://10.87.1.2:3128",
+                             tool_side=tuple(kwargs["tool_side"]),
+                             target_side=tuple(kwargs["target_side"]))
+
+    def remove_run_proxy(self, run_id):
+        return True
+
+    def remove_network(self, allowlist):
+        return None
+
+    def network_absent(self, allowlist):
+        return True
+
+
+def test_P5_a_run_a_person_approved_establishes_nothing(engagement_id, registry,
+                                                        signing):  # noqa: F811
     scope_id = _scope(engagement_id, registry)
     sup.publish_engagement_policy(engagement_id, actions=("web.get",))
     policy = _policy()
@@ -493,10 +514,13 @@ def test_P5_a_run_a_person_approved_establishes_nothing(engagement_id, registry)
         reviewer=HonestFakeReviewer(sensitive_hint=("pii",)), policy=policy, agent_id="worker-1",
         network_allowlist=[CIDR], proxy_url=PROXY, budget=Budget(max_duration_seconds=60))
     assert asked.decision == "HUMAN_APPROVAL", asked
+    signing.desk.register(engagement_id, web_tool_network="10.87.1.0/29", web_target_network=CIDR)
     sup.approve(engagement_id, asked.proposal_id)
+    # D69-APPROVE, plan item 302: what it runs with is registered,
+    # and the caller gives none of it
     ran = dispatch_approved(
         engagement_id=engagement_id, proposal_id=asked.proposal_id, policy=policy,
-        sandbox=_Sandbox(_response()), network_allowlist=[CIDR], proxy_url=PROXY)
+        sandbox=_ProxiedSandbox(_response()))
     assert ran.run_id and ran.evidence_id, ran
     (row,) = _window(engagement_id)
     assert row.proposal_decision == "HUMAN_APPROVAL"

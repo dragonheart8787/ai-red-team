@@ -45,7 +45,6 @@ from control_plane.api import approved_dispatch, function_api
 from control_plane.api.approvals import (
     ApprovalError,
     deny_approval,
-    grant_approval,
     list_pending_approvals,
 )
 from control_plane.api.approved_dispatch import (
@@ -70,6 +69,8 @@ from control_plane.policy.layers import publish_policy_layer
 from control_plane.policy.merge import ALLOW, PolicyLayer, merge_policy
 from control_plane.registry.scope_registry import deactivate_scope_object
 from control_plane.state.db import registry_admin_scope
+from tests import approval_support
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import committing_scope as engagement_scope
 from tests.task_support import attach_task
 from tests.test_pipeline_stages import FakeSandbox, assert_coherent, snapshot
@@ -117,12 +118,11 @@ def escalate(world, *, proposal=None, key=None):
     return outcome.proposal_id
 
 
-def approve(world, proposal_id, *, approver="alice", scope="this_proposal_only", seconds=3600):
-    with engagement_scope(world["engagement_id"]) as conn:
-        return grant_approval(
-            conn, engagement_id=world["engagement_id"], proposal_id=proposal_id,
-            approver=approver, approved_scope=scope, valid_for_seconds=seconds,
-        )
+def approve(world, proposal_id, *, seconds=3600):
+    """The approval of a person: a document signed with this test's key (D69-APPROVE, plan item
+    302; before it, any name given approved)."""
+    return approval_support.approve(
+        world["engagement_id"], proposal_id, valid_for_seconds=seconds)
 
 
 def dispatch(world, proposal_id, sandbox=None, **kwargs):
@@ -185,7 +185,9 @@ def test_an_approved_proposal_runs_a_tool_writes_evidence_and_leaves_a_complete_
         waiting = list_approved_awaiting_dispatch(conn, engagement_id=eid)
     assert [w["proposal_id"] for w in waiting] == [proposal_id]
     assert waiting[0]["approval_id"] == approval.approval_id
-    assert waiting[0]["approved_by"] == "alice" and waiting[0]["approval_live"] is True
+    # D69-APPROVE, plan item 302: the signer, here and in the audit
+    assert waiting[0]["approved_by"] == approval_support.signer()
+    assert waiting[0]["approval_live"] is True
 
     # --- dispatch: the capability is issued now, and the tool runs ------------------------
     sandbox = FakeSandbox()
@@ -225,7 +227,7 @@ def test_an_approved_proposal_runs_a_tool_writes_evidence_and_leaves_a_complete_
     assert kinds.count("approval.granted") == 1 and kinds.count("capability.issued") == 1
     granted = next(e for e in trail if e["event_type"] == "approval.granted")
     issued = next(e for e in trail if e["event_type"] == "capability.issued")
-    assert granted["actor"] == "alice"
+    assert granted["actor"] == approval_support.signer()
     assert issued["payload"]["approval_id"] == approval.approval_id
     decided = next(e for e in trail if e["event_type"] == "policy.decided")
     assert decided["payload"]["reviewer_opinion"]["possible_sensitive_data_hint"] == ["pii"]
@@ -454,10 +456,10 @@ def test_a_policy_in_force_at_the_decision_does_not_block_the_dispatch(world):
 def test_a_waiting_proposal_can_be_found_by_how_long_it_has_waited(world):
     """The interface D58-9's reconciler reads: committed state plus an age, and a way to tell an
     approval that is still good from one that has lapsed. Nothing here decides anything."""
-    old = escalate(world)
+    # D69-APPROVE, plan item 302: one document, so both wait before the first is approved
+    old, young = escalate(world), escalate(world, proposal=_proposal(world, ports="22"))
     approve(world, old)
     time.sleep(2)
-    young = escalate(world, proposal=_proposal(world, ports="22"))
     approve(world, young)
     eid = world["engagement_id"]
     with engagement_scope(eid) as conn:
@@ -619,9 +621,9 @@ def test_asking_propose_action_again_does_not_dispatch_an_approved_proposal(worl
 
 def test_two_approvers_cannot_both_win(world):
     proposal_id = escalate(world)
-    approve(world, proposal_id, approver="alice")
+    approve(world, proposal_id)
     with pytest.raises(ApprovalError):
-        approve(world, proposal_id, approver="bob")
+        approve(world, proposal_id)
     assert len(rows(world, "SELECT 1 FROM approvals")) == 1
 
 

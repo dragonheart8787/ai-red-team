@@ -390,6 +390,9 @@ def _dispatch_for_action(
     return dispatch_fn(**{k: v for k, v in all_kwargs.items() if k in accepted})
 
 
+#: An approved proposal's capability, found by a call that did not verify the approval itself.
+APPROVAL_NOT_REVALIDATED = "approval_not_revalidated"
+
 #: Deny reasons for a proposal whose request body is refused at the door.
 BODY_INVALID = "web_post_body_invalid"
 BODY_HAS_SECRET_FORMAT = "body_contains_secret_format"
@@ -1118,6 +1121,15 @@ def _dispatch(run: _Run, proposal_id: str) -> ActionOutcome:
                            new=stages.CLOSED, detail="capability_missing")
         return ActionOutcome(
             decision=ALLOW, failure="capability_missing", **_common(run, proposal_id),
+        )
+    if capability.approval_id is not None and not run.revalidated:
+        # D69-APPROVE: a capability a person's approval was the reason for is dispatched by the call
+        # that verified the signature, with the values that were signed for, and by no other. A
+        # process that died between the two leaves it here: nothing is run for a later caller, whose
+        # values nobody compared; the reconciler closes it when its lease is over.
+        return ActionOutcome(
+            decision=HUMAN_APPROVAL, capability_id=capability.capability_id,
+            failure=APPROVAL_NOT_REVALIDATED, **_common(run, proposal_id),
         )
 
     network_allowlist, refusal = _network_allowlist(run, proposal_id, capability)

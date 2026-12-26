@@ -18,6 +18,8 @@ TABLE = "tests/test_tools1_dns_harness.py"
 ALLOWLIST = "harness/action_allowlist.py"
 OPTIONAL = "harness/optional_actions.py"
 LOOP_ADAPTER = "harness/loop_adapter.py"
+#: What the loop runs an action with moved here with D69-APPROVE (plan item 302): M7, M8, M13.
+PARAMETERS = "control_plane/api/execution_parameters.py"
 RUN_HARNESS = "scripts/run_harness.py"
 RUN_SHADOW = "scripts/run_shadow.py"
 READING = "scripts/shadow_lab/shadow_reading.py"
@@ -76,9 +78,9 @@ CATALOGUE = [
         "    if str(block) != allowlist[0] or block.prefixlen != BLOCK_PREFIX:\n",
         "    if str(block) != allowlist[0]:\n",
         targets=(S5 + "[slash28]", S5 + "[slash30]")),
-    one("M7", "the sandbox keeps nmap's image for every action", (I1, I4, X1), LOOP_ADAPTER,
+    one("M7", "the sandbox keeps nmap's image for every action", (I1, I4, X1), PARAMETERS,
         "    chosen.image = image\n", ""),
-    one("M8", "every action is given dnsx's image", (I2,), LOOP_ADAPTER,
+    one("M8", "every action is given dnsx's image", (I2,), PARAMETERS,
         '    image = getattr(registry.adapter_for(action), "IMAGE", None)\n',
         '    image = "cyberorch/dnsx:local"\n'),
     one("M9", "the view has no limit in all", (V1,), DNSX,
@@ -96,8 +98,8 @@ CATALOGUE = [
                       "    return True\n"),
                  Edit(ALLOWLIST, "    return action not in OPTIONAL_SCOPE_TYPES or type_ in OPTIONAL_SCOPE_TYPES[action]\n",
                       "    return True\n"))),
-    one("M13", "the registered network is not passed on", (N2, E1), LOOP_ADAPTER,
-        "            network_allowlist=list(self._optional.dns_network_allowlist),\n", ""),
+    one("M13", "the registered network is not passed on", (N2, E1), PARAMETERS,
+        "        given[\"network_allowlist\"] = list(values.dns_network_allowlist)\n", "        pass\n"),
     one("M14", "the reading does not look at the header", (R2, R3), READING,
         '            optional = line.get("optional_actions", [])\n',
         "            optional = []\n"),

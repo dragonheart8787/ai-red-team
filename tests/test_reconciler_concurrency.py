@@ -57,6 +57,7 @@ from control_plane.reconciler.service import Reconciler
 from control_plane.scheduler import decide
 from control_plane.state.db import engagement_scope
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import committing_scope
 from tests.reconciler_support import (
     EXPECTED,
@@ -102,7 +103,7 @@ def scheduler_world(eid, registry, n):
     sup.publish_engagement_policy(eid)
     scope_id = sup.register_scope(registry, type="cidr", value=SCHED_CIDR)
     sup.enroll(eid)
-    return [sup.approved_proposal(eid, scope_id, host=f"10.96.62.{10 + i}") for i in range(n)]
+    return sup.approved_proposals(eid, *((scope_id, f"10.96.62.{10 + i}") for i in range(n)))
 
 
 def stage_of(eid, pid):

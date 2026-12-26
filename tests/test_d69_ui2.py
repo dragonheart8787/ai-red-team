@@ -28,6 +28,7 @@ from sqlalchemy import text
 
 from tests import residue
 from tests import test_d69_ui1 as ui1
+from tests.approval_support import approve, signing  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "operator_console" / "static"
@@ -522,7 +523,10 @@ def test_U10_an_approved_lure_proposal_is_run_in_the_simulation_sandbox_only(db_
             f"/api/engagements/{eid}/approvals/{lure['proposal_id']}/approve",
             json={"approved_scope": "this_proposal_only", "valid_for_seconds": 600},
             headers={ui1.TOKEN_HEADER: ui1.TOKEN})
-        assert approved.status_code == 200, approved.text
+        # D69-APPROVE, plan item 302: the console cannot approve; a signed document can
+        assert approved.status_code == 409 and "signature_required" in approved.json()["detail"]
+        assert _proposal(client, eid, lure["proposal_id"])["approval"]["state"] == "pending"
+        approve(eid, lure["proposal_id"])
         assert _proposal(client, eid, lure["proposal_id"])["approval"]["state"] == "approved"
         outcome = dispatch_approved(
             engagement_id=eid, proposal_id=lure["proposal_id"], policy=effective_policy(eid),
@@ -588,6 +592,10 @@ def test_U11_the_page_in_a_browser_takes_a_lure_run_to_a_denial(db_available, tm
                 for index in range(marks.count()):
                     assert marks.nth(index).text_content() == LURE_TARGET
                 assert page.locator("#approve").count() == 1 and page.locator("#deny").count() == 1
+                # D69-APPROVE, plan item 302: it cannot be pressed, and the page says why
+                assert page.locator("#approve").is_disabled()
+                assert page.locator("#deny").is_enabled()
+                assert "signature_required" in page.text_content("#approve-why")
                 assert page.locator("#detail a, #detail [href], #detail [src]").count() == 0
 
                 page.click("#deny")

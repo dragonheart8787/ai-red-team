@@ -21,6 +21,7 @@ from control_plane.registry.scope_registry import register_scope_object
 from control_plane.scheduler import vocab
 from control_plane.state.db import registry_admin_scope
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.gitleaks_support import history_only_secret_repo
 from tests.helpers import committing_scope
 from tests.task_support import attach_task

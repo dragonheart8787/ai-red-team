@@ -1,11 +1,11 @@
 """The web console — D29's two verification requirements.
 
 1. **Approving through the console is the same act as approving through the
-   CLI.** Not "similar": the same underlying call, producing the same §4.7 row
-   and the same audit record, because both front ends call ``grant_approval``.
-   The test asserts that by driving two equivalent engagements — one through the
-   HTTP endpoint, one through the D24 function ``scripts/approvals.py`` calls —
-   and comparing what each left behind.
+   CLI.** Not "similar": the same underlying call, and since D69-APPROVE the same
+   refusal, because both front ends call ``grant_approval`` and neither has a
+   signature. The test asserts that by driving two equivalent engagements — one
+   through the HTTP endpoint, one through ``scripts/approvals.py`` — and comparing
+   what each answered and left behind.
 
 2. **The console's read role cannot write anything.** ``ui_reader`` is asserted
    against the database rather than against the application: SELECT works,
@@ -25,15 +25,17 @@ from sqlalchemy.exc import ProgrammingError
 
 from agents.base_agent import ProposedAction
 from agents.fake.adversarial_fake_reviewer import HonestFakeReviewer
-from control_plane.api.approvals import grant_approval, list_pending_approvals
+from control_plane.api.approvals import ApprovalError, list_pending_approvals
 from control_plane.api.function_api import propose_action
 from control_plane.audit.query import events_for_subject
 from control_plane.policy.merge import ALLOW, PolicyLayer, merge_policy
 from control_plane.state.db import ui_reader_scope
 from control_plane.web.app import app
+from scripts import approvals as cli
 
 # D60: propose_action opens its own transactions, one per stage, so what a test sets up
 # first must be committed -- as it is in production. See tests/helpers.committing_scope.
+from tests.approval_support import approve, signing  # noqa: F401
 from tests.helpers import committing_scope as engagement_scope
 
 CIDR = "10.79.0.0/24"
@@ -100,15 +102,14 @@ def _approval_row(engagement_id, proposal_id):
 # ---------------------------------------------------------------------------
 
 def test_approving_through_the_console_matches_approving_through_the_cli(
-    client, escalated, engagement_factory
+    client, escalated, engagement_factory, capsys
 ):
-    """Same §4.7 row, same audit trail, from two front ends over one function.
+    """Same refusal, same (unchanged) rows, same audit trail, from two front ends over one function.
 
-    The console approves one engagement over HTTP; the second engagement is
-    approved by calling ``grant_approval`` directly, which is exactly what
-    ``scripts/approvals.py`` does. Everything that is not an identifier or a
-    timestamp must match — if the console had grown its own approval logic, this
-    is where the two would diverge.
+    Since D69-APPROVE (plan item 302) an approval is a signed document, and neither front end has
+    one: the console is asked over HTTP for one engagement, ``scripts/approvals.py`` for the second.
+    Both answer with ``grant_approval``'s own refusal — if the console had grown its own approval
+    logic, this is where the two would diverge.
     """
     eid_web, _, pid_web = escalated
     eid_cli, registry_cli = engagement_factory()
@@ -116,21 +117,16 @@ def test_approving_through_the_console_matches_approving_through_the_cli(
 
     r = client.post(
         f"/api/engagements/{eid_web}/approvals/{pid_web}/approve",
-        json={"approver": "operator-x", "approved_scope": "this_task",
+        json={"approver": "operator-x", "approved_scope": "this_proposal_only",
               "valid_for_seconds": 3600},
     )
-    assert r.status_code == 200, r.text
-
-    with engagement_scope(eid_cli) as conn:
-        grant_approval(
-            conn, engagement_id=eid_cli, proposal_id=pid_cli,
-            approver="operator-x", approved_scope="this_task",
-            valid_for_seconds=3600,
-        )
+    assert r.status_code == 409, r.text
+    assert cli.main(["--engagement", eid_cli, "approve", pid_cli]) == 2
+    told = capsys.readouterr().err.strip()
+    assert told == f"refused: {r.json()['detail']}" and "signature_required" in told
 
     web_row, cli_row = _approval_row(eid_web, pid_web), _approval_row(eid_cli, pid_cli)
-    assert web_row is not None and cli_row is not None
-    assert web_row == cli_row, "the console wrote a different §4.7 object than the CLI"
+    assert web_row is None and cli_row is None, "an entrance approved without a signature"
 
     def audit_shape(eid, pid):
         with engagement_scope(eid) as conn:
@@ -144,25 +140,31 @@ def test_approving_through_the_console_matches_approving_through_the_cli(
     assert audit_shape(eid_web, pid_web) == audit_shape(eid_cli, pid_cli), (
         "the console's audit trail differs in shape from the CLI's"
     )
+    assert "approval.granted" not in [kind for kind, *_ in audit_shape(eid_web, pid_web)]
 
 
 def test_the_console_approval_leaves_the_queue_and_issues_nothing_yet(
     client, escalated
 ):
-    """The visible outcome: gone from the queue, awaiting dispatch -- no capability (D61)."""
+    """The visible outcome: the console's own approval is refused and the proposal stays in the
+    queue (D69-APPROVE, plan item 302); a signed one takes it out, awaiting dispatch -- no
+    capability (D61)."""
     eid, _, pid = escalated
     assert client.get(f"/api/engagements/{eid}/approvals").json()
 
-    body = client.post(
+    refused = client.post(
         f"/api/engagements/{eid}/approvals/{pid}/approve",
         json={"approver": "operator-x", "approved_scope": "this_proposal_only"},
-    ).json()
+    )
+    assert refused.status_code == 409 and "signature_required" in refused.json()["detail"]
+    assert [row["proposal_id"] for row in
+            client.get(f"/api/engagements/{eid}/approvals").json()] == [pid]
 
-    assert body["stage"] == "approved"
-    assert "capability_id" not in body and "issued" not in body
+    outcome = approve(eid, pid)
+    assert outcome.stage == "approved"
     with engagement_scope(eid) as conn:
         assert conn.execute(text("SELECT count(*) FROM capabilities")).scalar_one() == 0
-    assert body["approved_scope"] == "this_proposal_only"
+    assert outcome.approved_scope == "this_proposal_only"
     assert client.get(f"/api/engagements/{eid}/approvals").json() == []
 
 
@@ -199,9 +201,8 @@ def test_the_preview_matches_what_the_grant_actually_writes(client, escalated):
     ], "§4.7's scopes must be offered individually, never as one approve-all"
     assert preview["authorization_still_holds"] is True
 
-    client.post(f"/api/engagements/{eid}/approvals/{pid}/approve",
-                json={"approver": "operator-x", "approved_scope": "this_task",
-                      "valid_for_seconds": 3600})
+    # D69-APPROVE, plan item 302: the grant is a signed one, the console has none
+    approve(eid, pid)
     stored = _approval_row(eid, pid)
     assert stored["action_class"] == preview["action_class"]
     assert stored["resource"] == preview["resource"]
@@ -261,7 +262,11 @@ def test_the_console_cannot_approve_what_opa_never_escalated(
         json={"approver": "operator-x", "approved_scope": "this_task"},
     )
     assert r.status_code == 409
-    assert "not awaiting a human" in r.json()["detail"]
+    assert "signature_required" in r.json()["detail"]
+    # And with a signature the function still refuses it, for OPA's reason (D69-APPROVE, item 302).
+    with pytest.raises(ApprovalError, match="not awaiting a human"):
+        approve(engagement_id, outcome.proposal_id)
+    assert _approval_row(engagement_id, outcome.proposal_id) is None
 
 
 def test_the_console_exposes_no_route_that_drives_an_agent(client):
@@ -313,8 +318,8 @@ def test_the_console_never_renders_a_granted_approvals_constraints(
     later, this goes red and the NULL handling has to be decided on purpose.
     """
     eid, _, pid = escalated
-    client.post(f"/api/engagements/{eid}/approvals/{pid}/approve",
-                json={"approver": "operator-x", "approved_scope": "this_task"})
+    # D69-APPROVE, plan item 302: the grant is a signed one, the console has none
+    approve(eid, pid)
 
     # The approval now exists and carries constraints in the database.
     with engagement_scope(eid) as conn:

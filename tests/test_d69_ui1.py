@@ -700,13 +700,15 @@ def test_S12_approve_and_deny_through_the_api_are_audited_as_the_operator(db_ava
     assert before == (_stage(eid, approve_id), _stage(eid, deny_id), _audit(eid, approve_id),
                       _audit(eid, deny_id))
 
+    # D69-APPROVE, plan item 302: with the token an approval is refused, for want of a signature
     ok = client.post(f"/api/engagements/{eid}/approvals/{approve_id}/approve", json=body,
                      headers={TOKEN_HEADER: TOKEN})
-    assert ok.status_code == 200, ok.text
+    assert ok.status_code == 409 and "signature_required" in ok.json()["detail"], ok.text
+    assert (_stage(eid, approve_id), _audit(eid, approve_id)) == (before[0], before[2])
     no = client.post(f"/api/engagements/{eid}/approvals/{deny_id}/deny", json={},
                      headers={TOKEN_HEADER: TOKEN})
     assert no.status_code == 200, no.text
-    assert _audit(eid, approve_id) == [("approval.granted", ACTOR)]
+    assert _audit(eid, approve_id) == []
     assert _audit(eid, deny_id) == [("approval.denied", ACTOR)]
 
 

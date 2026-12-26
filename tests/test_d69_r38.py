@@ -26,6 +26,7 @@ from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import engagement_scope
 from harness.observations import allowed_run_target, read_evidence_window
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.task_support import attach_task
 from tests.test_harness_h5c2_support import allowed
 from tests.test_harness_h7_528 import RANGE, REASON, STDOUT, _read, _scope, _StdoutSandbox

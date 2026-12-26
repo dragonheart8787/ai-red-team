@@ -35,11 +35,12 @@ this file to). It has no process entry, no lock and no signal handling: those ar
 * **Optional actions** (D69-TOOLS T1, plan item 269: :mod:`harness.optional_actions`, none by
   default) widen the candidates and the two checks by name. A ``dns.resolve`` proposal goes to
   ``propose_action`` with the registered nameserver written into its target, over whatever it
-  carried, with the registered allowlist, and in the action's own image
-  (:func:`sandbox_for_action`); every other proposal goes as it did before. An
-  ``http.fingerprint`` (T3, plan item 279) reads evidence ``work`` finds in this engagement
-  (:func:`harness.source_evidence.source_of`): what the proposal carried under that
-  name is dropped, and ``propose`` writes the id ``work`` found and no other.
+  carried, with the registered allowlist, and in the action's own image; every other proposal goes
+  as it did before (``execution_parameters.parameters_for`` says with what each action runs, here
+  and when a person approved it: D69-APPROVE). An ``http.fingerprint`` (T3, plan item 279) reads
+  evidence ``work`` finds in this engagement (:func:`harness.source_evidence.source_of`): what the
+  proposal carried under that name is dropped, and ``propose`` writes the id ``work`` found and no
+  other.
 * **What was refused is told to the Supervisor** (D69-DISCLOSE, plan item 287), when an optional
   action is on: ``plan`` puts into the state how many refusals of each kind there were for the
   engagement since the last plan that was not refused whole and did not fail. Closed values, kept in
@@ -52,7 +53,6 @@ It writes nothing itself: every write goes through ``create_task`` (inside
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 from collections import Counter
 from dataclasses import dataclass
@@ -60,6 +60,10 @@ from dataclasses import dataclass
 from agents.base_agent import ProposedAction, ProposedTask
 from agents.llm.supervisor_base import BaseSupervisor, RefusalRecord
 from agents.llm.worker_base import BaseWorker, ScopeCandidate, WorkerCall
+from control_plane.api.execution_parameters import (  # noqa: F401 - the second is asked of here
+    parameters_for,
+    sandbox_for_action,
+)
 from control_plane.api.function_api import (
     claim_task,
     complete_task,
@@ -67,7 +71,6 @@ from control_plane.api.function_api import (
     query_state,
 )
 from control_plane.orchestrator.engagement import get_engagement
-from control_plane.orchestrator.run_proxy import RunProxy
 from control_plane.policy.layers import load_effective_policy
 from control_plane.state.db import engagement_scope
 from harness.action_allowlist import (
@@ -92,8 +95,6 @@ from harness.round_snapshot import RoundSnapshot, build_state_summary, take_roun
 from harness.source_evidence import source_of
 from harness.task_ledger import ledger_of
 from harness.task_source import RunTaskLedger, plan_and_create_tasks
-from tool_gateway import registry
-from tool_gateway.sandbox import DockerSandbox
 
 #: The task states in which a task is still the loop's business: not yet finished.
 LIVE_STATUSES = ("queued", "claimed", "running")
@@ -124,20 +125,6 @@ def _positive_int(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} is a positive integer, not {value!r}")
     return value
-
-
-def sandbox_for_action(action: str, sandbox: object) -> object:
-    """``sandbox``, running ``action``'s own image when its adapter names one.
-
-    Only a :class:`~tool_gateway.sandbox.DockerSandbox` has an image to choose; it is copied, never
-    changed. A stand-in (a test's, the simulation's) is returned as it is, and so is a
-    ``DockerSandbox`` for an adapter with no ``IMAGE`` (nmap)."""
-    image = getattr(registry.adapter_for(action), "IMAGE", None)
-    if image is None or not isinstance(sandbox, DockerSandbox) or sandbox.image == image:
-        return sandbox
-    chosen = copy.copy(sandbox)
-    chosen.image = image
-    return chosen
 
 
 class LoopAdapter:
@@ -357,7 +344,8 @@ class LoopAdapter:
         return propose_action(
             engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
             policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
-            sandbox=self._sandbox, idempotency_key=idempotency_key)
+            idempotency_key=idempotency_key,
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
 
     def _propose_dns(self, engagement_id: str, carried: ProposedAction, policy: object,
                      idempotency_key: str) -> object:
@@ -368,9 +356,8 @@ class LoopAdapter:
         return propose_action(
             engagement_id=engagement_id, proposal=dataclasses.replace(carried, target=target),
             reviewer=self._reviewer, policy=policy, agent_id=self._worker.agent_id,
-            actor=self._actor, sandbox=sandbox_for_action(carried.action, self._sandbox),
-            network_allowlist=list(self._optional.dns_network_allowlist),
-            idempotency_key=idempotency_key)
+            actor=self._actor, idempotency_key=idempotency_key,
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
 
     def _propose_web(self, engagement_id: str, carried: ProposedAction, policy: object,
                      idempotency_key: str) -> object:
@@ -381,10 +368,8 @@ class LoopAdapter:
         return propose_action(
             engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
             policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
-            sandbox=sandbox_for_action(carried.action, self._sandbox),
-            egress_proxy=RunProxy(tool_network=self._optional.web_tool_network,
-                                  target_network=self._optional.web_target_network),
-            idempotency_key=idempotency_key)
+            idempotency_key=idempotency_key,
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
 
     def _propose_fingerprint(self, engagement_id: str, carried: ProposedAction, policy: object,
                              idempotency_key: str) -> object:
@@ -399,8 +384,8 @@ class LoopAdapter:
         return propose_action(
             engagement_id=engagement_id, proposal=dataclasses.replace(carried, target=target),
             reviewer=self._reviewer, policy=policy, agent_id=self._worker.agent_id,
-            actor=self._actor, sandbox=sandbox_for_action(carried.action, self._sandbox),
-            idempotency_key=idempotency_key)
+            actor=self._actor, idempotency_key=idempotency_key,
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
 
     # -- 10. complete -------------------------------------------------------------------------
 

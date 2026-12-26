@@ -533,6 +533,49 @@ def test_H1_it_runs_with_the_registered_values(action, world):
         assert list(ran["network_allowlist"]) == [sup.RANGE]
 
 
+# Not in the block above: found after commit A, by reading the way from the call to the container
+# for the review layer. Plan item 302 says so.
+@pytest.mark.parametrize("again", ["dispatch_approved", "with the caller's network",
+                                   "propose_action"])
+def test_H6_left_between_the_issue_and_the_dispatch_it_runs_for_nobody(again, world):
+    """The process ends after the capability is committed. Whoever asks next has verified nothing:
+    before, the proposal ran for them, with the network they gave."""
+    from agents.fake.adversarial_fake_reviewer import HonestFakeReviewer
+    from control_plane.api import function_api
+    sup, key = world.sup, "the-same-request"
+    asked = world.lab.dns()
+    _grant(world, asked, *world.desk.signed(world.eid))
+    with committing_scope(world.eid) as conn:
+        conn.execute(text("UPDATE action_proposals SET request_idempotency_key = :k "
+                          "WHERE proposal_id = :p"), {"k": key, "p": asked})
+
+    def ends(*_args, **_kwargs):
+        raise KeyboardInterrupt("the process ends here")
+
+    with world.monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(function_api, "_dispatch", ends)
+        _dispatch(world, asked, Stand())
+    assert sup.stage_of(world.eid, asked) == ("capability_issued", None)
+
+    sandbox = Stand(json.dumps({"host": sup.NAME, "a": [sup.HOST]}))
+    if again == "propose_action":
+        (row,) = _rows(world.eid, "SELECT action, target, \"authorization\", discovery "
+                       "FROM action_proposals")
+        from agents.base_agent import ProposedAction
+        outcome = function_api.propose_action(
+            engagement_id=world.eid, proposal=ProposedAction(**row), reviewer=HonestFakeReviewer(),
+            policy=sup.policy(), agent_id="w", sandbox=sandbox, network_allowlist=["10.0.0.0/8"],
+            idempotency_key=key)
+    else:
+        given = {} if again == "dispatch_approved" else {"network_allowlist": ["10.0.0.0/8"]}
+        outcome = _dispatch(world, asked, sandbox, **given)
+    assert outcome.proposal_id == asked
+    assert (outcome.executed, outcome.failure) == (False, "approval_not_revalidated")
+    assert sandbox.runs == sandbox.starts == []
+    assert _rows(world.eid, "SELECT 1 FROM tool_runs") == []
+    assert sup.stage_of(world.eid, asked) == ("capability_issued", None)
+
+
 GIVEN = {"network_allowlist": ["10.82.0.0/24"], "proxy_url": "http://10.94.0.2:3128",
          "ca_cert_pem": "x", "proxy_cert_spki": "x"}
 

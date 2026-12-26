@@ -24,6 +24,7 @@ from agents.fake.adversarial_fake_reviewer import HonestFakeReviewer
 from control_plane.api.approved_dispatch import NEW_APPROVAL_REASONS, dispatch_approved
 from control_plane.api.function_api import propose_action
 from control_plane.policy.merge import ALLOW, PolicyLayer, merge_policy
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import committing_scope as engagement_scope
 from tests.task_support import task_for
 from tests.test_approved_dispatch import CIDR, _proposal, approve, rows, stage

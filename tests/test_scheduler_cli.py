@@ -18,6 +18,7 @@ from control_plane.audit.query import list_global_audit
 from control_plane.scheduler import emit, vocab
 from control_plane.state.db import global_auditor_scope, scheduler_admin_scope
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 
 REPO = Path(__file__).resolve().parents[1]
 ENROLL = REPO / "scripts" / "manage_scheduler_enrollment.py"
@@ -89,8 +90,8 @@ def test_awaiting_dispatch_says_why_a_skipped_proposal_has_not_run(engagement_id
     sup.publish_engagement_policy(engagement_id)
     narrow = sup.register_scope(registry, type="cidr", value="10.96.73.0/30")
     fine = sup.register_scope(registry, type="cidr", value="10.96.73.64/26")
-    stuck = sup.approved_proposal(engagement_id, narrow, host="10.96.73.2")
-    ran = sup.approved_proposal(engagement_id, fine, host="10.96.73.70")
+    stuck, ran = sup.approved_proposals(
+        engagement_id, (narrow, "10.96.73.2"), (fine, "10.96.73.70"))
 
     before = _run(APPROVALS, "--engagement", engagement_id, "awaiting-dispatch")
     assert before.returncode == 0 and "SKIPPED" not in before.stdout   # nobody has looked yet

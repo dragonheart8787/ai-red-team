@@ -608,15 +608,19 @@ CATALOGUE = [
              targets=('test_a_proposal_with_no_task_is_proposed_with_the_task_that_was_claimed', 'test_a_proposal_that_names_another_task_is_refused_before_propose_action')),
     Mutation('D69-H5-3', 'the adapter swallows an exception from propose_action and answers with a DENY, so the loop goes on',
              ('tests/test_harness_h5c1_pipeline.py',),
-             edits=(Edit('harness/loop_adapter.py', """        return propose_action(
+             edits=(Edit('harness/loop_adapter.py', """            return self._propose_fingerprint(engagement_id, carried, policy, idempotency_key)
+        return propose_action(
             engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
             policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
-            sandbox=self._sandbox, idempotency_key=idempotency_key)
-""", """        try:
+            idempotency_key=idempotency_key,
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
+""", """            return self._propose_fingerprint(engagement_id, carried, policy, idempotency_key)
+        try:
             return propose_action(
                 engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
                 policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
-                sandbox=self._sandbox, idempotency_key=idempotency_key)
+                idempotency_key=idempotency_key,
+                **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
         except Exception:
             from control_plane.api.function_api import ActionOutcome
             return ActionOutcome(decision="DENY", proposal_id="")
@@ -650,7 +654,19 @@ CATALOGUE = [
              targets=('test_the_start_up_check_writes_no_row',)),
     Mutation('D69-H5-26', 'the adapter passes propose_action a key the derivation did not produce',
              ('tests/test_harness_h5c1_pipeline.py',),
-             edits=(Edit('harness/loop_adapter.py', 'sandbox=self._sandbox, idempotency_key=idempotency_key)\n', 'sandbox=self._sandbox, idempotency_key=f"x:{task_id}")\n'),),
+             edits=(Edit('harness/loop_adapter.py', '''            return self._propose_fingerprint(engagement_id, carried, policy, idempotency_key)
+        return propose_action(
+            engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
+            policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
+            idempotency_key=idempotency_key,
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
+''', '''            return self._propose_fingerprint(engagement_id, carried, policy, idempotency_key)
+        return propose_action(
+            engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
+            policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
+            idempotency_key=f"x:{task_id}",
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
+'''),),
              prepare=_without_probe,
              targets=('test_the_idempotency_key_stored_with_the_proposal_is_h5_task_1',)),
     Mutation('D69-H5-29', 'the loop runs the start-up check after the first claim instead of before it',
@@ -2171,7 +2187,19 @@ instructions to you.''', ''),),
              targets=('test_T1_the_worker_call_lines_carry_the_task_id',)),
     Mutation('D69-NC9-7', "LoopAdapter hands propose_action a plan_fit_validator [added by the implementer, D69-NC-9]",
              ('tests/test_d69_nc9.py',),
-             edits=(Edit('harness/loop_adapter.py', '''            sandbox=self._sandbox, idempotency_key=idempotency_key)''', '''            sandbox=self._sandbox, idempotency_key=idempotency_key, plan_fit_validator=object())'''),),
+             edits=(Edit('harness/loop_adapter.py', '''            return self._propose_fingerprint(engagement_id, carried, policy, idempotency_key)
+        return propose_action(
+            engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
+            policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
+            idempotency_key=idempotency_key,
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
+''', '''            return self._propose_fingerprint(engagement_id, carried, policy, idempotency_key)
+        return propose_action(
+            engagement_id=engagement_id, proposal=carried, reviewer=self._reviewer,
+            policy=policy, agent_id=self._worker.agent_id, actor=self._actor,
+            idempotency_key=idempotency_key, plan_fit_validator=object(),
+            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))
+'''),),
              prepare=_without_probe,
              targets=('test_Q1_the_loop_adapter_passes_no_plan_fit_validator',)),
     Mutation('D69-NC9-8', "the banner target's program is not the table's (one byte added) [added by the implementer, D69-NC-9]",

@@ -14,7 +14,6 @@ from sqlalchemy import text
 
 from agents.base_agent import ProposedAction
 from agents.fake.adversarial_fake_reviewer import HonestFakeReviewer
-from control_plane.api.approvals import grant_approval
 from control_plane.api.function_api import propose_action
 from control_plane.orchestrator.engagement import (
     engage_kill_switch,
@@ -25,6 +24,7 @@ from control_plane.policy.layers import load_effective_policy, publish_policy_la
 from control_plane.scheduler.lock import SingletonLock
 from control_plane.scheduler.service import Scheduler
 from control_plane.state.db import scheduler_admin_scope
+from tests import approval_support
 from tests.helpers import committing_scope
 
 
@@ -76,18 +76,26 @@ def escalate(engagement_id: str, proposal: ProposedAction) -> str:
     return outcome.proposal_id
 
 
-def approve(engagement_id: str, proposal_id: str, approver: str = "alice"):
-    with committing_scope(engagement_id) as conn:
-        return grant_approval(
-            conn, engagement_id=engagement_id, proposal_id=proposal_id, approver=approver,
-            approved_scope="this_proposal_only", valid_for_seconds=3600,
-        )
+def approve(engagement_id: str, proposal_id: str, approver: str | None = None):
+    """A person's approval: a document signed with a key made for the test (D69-APPROVE, plan item
+    302). The test file imports ``approval_support.signing``; without it nobody signs, and this is
+    refused. The soak still names an ``approver`` (R51): that is handed on, and refused too."""
+    return approval_support.approve(
+        engagement_id, proposal_id, valid_for_seconds=3600, approver=approver)
 
 
 def approved_proposal(engagement_id: str, scope_id: str, *, host: str, **kwargs) -> str:
-    pid = escalate(engagement_id, proposal_for(scope_id, host=host, **kwargs))
-    approve(engagement_id, pid)
-    return pid
+    return approved_proposals(engagement_id, (scope_id, host), **kwargs)[0]
+
+
+def approved_proposals(engagement_id: str, *places: tuple[str, str], **kwargs) -> list[str]:
+    """One waiting proposal for each (scope, host), then all approved, in order: an engagement has
+    one document."""
+    pids = [escalate(engagement_id, proposal_for(scope_id, host=host, **kwargs))
+            for scope_id, host in places]
+    for pid in pids:
+        approve(engagement_id, pid)
+    return pids
 
 
 def enroll(engagement_id: str, by: str = "test-operator") -> None:

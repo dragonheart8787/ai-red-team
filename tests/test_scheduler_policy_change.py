@@ -25,6 +25,7 @@ from control_plane.policy.layers import publish_policy_layer
 from control_plane.scheduler import vocab
 from control_plane.scheduler.service import Scheduler
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import committing_scope, deactivate_global_layer, publish_global_layer
 from tests.test_scheduler_skips import RecordingSandbox
 

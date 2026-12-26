@@ -17,6 +17,7 @@ from control_plane.orchestrator import stages
 from control_plane.scheduler import vocab
 from control_plane.state.db import scheduler_reader_scope
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.helpers import committing_scope
 from tests.test_pipeline_stages import FakeSandbox, assert_coherent, snapshot
 

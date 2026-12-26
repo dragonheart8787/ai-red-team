@@ -18,7 +18,6 @@ from control_plane.api.approvals import (
     APPROVED_SCOPES,
     ApprovalError,
     deny_approval,
-    grant_approval,
     list_pending_approvals,
 )
 from control_plane.api.approved_dispatch import dispatch_approved
@@ -32,6 +31,8 @@ from control_plane.state.db import registry_admin_scope
 
 # D60: propose_action opens its own transactions, one per stage, so what a test sets up
 # first must be committed -- as it is in production. See tests/helpers.committing_scope.
+from tests import approval_support
+from tests.approval_support import approve, signing  # noqa: F401
 from tests.helpers import committing_scope as engagement_scope
 from tests.task_support import attach_task
 
@@ -82,12 +83,10 @@ class _NoSandbox:
         raise SandboxUnavailable("dispatch is not what this test measures")
 
 
-def _approve_and_issue(engagement_id, proposal_id, *, approver="operator-x",
-                       approved_scope="this_task"):
-    """Approve, then dispatch -- the capability exists only after the second step (D61)."""
-    with engagement_scope(engagement_id) as conn:
-        grant_approval(conn, engagement_id=engagement_id, proposal_id=proposal_id,
-                       approver=approver, approved_scope=approved_scope)
+def _approve_and_issue(engagement_id, proposal_id):
+    """Approve, then dispatch -- the capability exists only after the second step (D61). The
+    approval is a signed document's (D69-APPROVE, plan item 302)."""
+    approve(engagement_id, proposal_id)
     out = dispatch_approved(engagement_id=engagement_id, proposal_id=proposal_id,
                             policy=_policy(), sandbox=_NoSandbox(), network_allowlist=[CIDR])
     assert out.capability_id is not None, out
@@ -214,8 +213,7 @@ def test_a_proposal_naming_no_parameters_still_records_what_was_granted(
             reviewer=HonestFakeReviewer(sensitive_hint=("pii",)),
             policy=_policy(), agent_id="worker-1",
         )
-    _approve_and_issue(engagement_id, outcome.proposal_id,
-                       approved_scope="this_proposal_only")
+    _approve_and_issue(engagement_id, outcome.proposal_id)
 
     with engagement_scope(engagement_id) as conn:
         recorded = dict(conn.execute(
@@ -313,10 +311,7 @@ def test_approve_writes_a_structured_object_and_issues_nothing(escalated):
     """The grant records the fact. The capability comes later, at dispatch (D61)."""
     engagement_id, _, proposal_id = escalated
     with engagement_scope(engagement_id) as conn:
-        outcome = grant_approval(
-            conn, engagement_id=engagement_id, proposal_id=proposal_id,
-            approver="alice", approved_scope="this_proposal_only",
-        )
+        outcome = approve(engagement_id, proposal_id, conn=conn)
         assert outcome.stage == "approved"
         # §4.7 structured object, not a yes/no (constraint 2).
         appr = conn.execute(
@@ -327,7 +322,8 @@ def test_approve_writes_a_structured_object_and_issues_nothing(escalated):
         assert appr["action_class"] == "network.scan"
         assert appr["resource"] == "ip:10.79.0.2"
         assert appr["approved_scope"] == "this_proposal_only"
-        assert appr["approved_by"] == "alice"
+        # D69-APPROVE, plan item 302: who approved is the signature's key, no name given
+        assert appr["approved_by"] == approval_support.signer()
         assert appr["valid_until"] is not None
         # Constraint 5 (D61): no capability exists, and none was audited as issued.
         assert conn.execute(text("SELECT count(*) FROM capabilities")).scalar_one() == 0
@@ -343,9 +339,7 @@ def test_the_capability_comes_at_dispatch_and_cites_the_approval(escalated):
     """Constraint 5: a real capability, issued by the broker at dispatch, citing the approval."""
     engagement_id, _, proposal_id = escalated
     with engagement_scope(engagement_id) as conn:
-        outcome = grant_approval(
-            conn, engagement_id=engagement_id, proposal_id=proposal_id,
-            approver="alice", approved_scope="this_proposal_only")
+        outcome = approve(engagement_id, proposal_id, conn=conn)
     out = dispatch_approved(engagement_id=engagement_id, proposal_id=proposal_id,
                             policy=_policy(), sandbox=_NoSandbox(), network_allowlist=[CIDR])
     with engagement_scope(engagement_id) as conn:
@@ -361,39 +355,39 @@ def test_approve_records_who_when_scope_and_proposal(escalated):
     """Constraint 3: the decision is audited through the existing path."""
     engagement_id, _, proposal_id = escalated
     with engagement_scope(engagement_id) as conn:
-        grant_approval(conn, engagement_id=engagement_id, proposal_id=proposal_id,
-                       approver="alice", approved_scope="this_task")
+        approve(engagement_id, proposal_id, conn=conn)
     with engagement_scope(engagement_id) as conn:
         events = events_for_subject(conn, subject_id=proposal_id,
                                     event_types=["approval.granted"])
     assert len(events) == 1
     e = events[0]
-    assert e.actor == "alice"
-    assert e.payload["approved_scope"] == "this_task"
+    # D69-APPROVE, plan item 302: the signer, and the one scope a document gives
+    assert e.actor == approval_support.signer()
+    assert e.payload["approved_scope"] == "this_proposal_only"
     assert e.payload["proposal_id"] if "proposal_id" in e.payload else e.subject_id == proposal_id
     assert e.ts is not None
 
 
-def test_every_approved_scope_is_accepted(escalated):
-    """Each §4.7 scope is a real choice — not one button. Fresh proposal each."""
-    engagement_id, scope_id, _ = escalated
-    for scope in APPROVED_SCOPES:
+def test_of_the_approved_scopes_a_signed_document_gives_the_narrowest(escalated):
+    """§4.7 names three. A person signs for one proposal (D69-APPROVE, plan item 302), so the two
+    wider ones are refused and write nothing, and the third is granted."""
+    engagement_id, _, proposal_id = escalated
+    assert set(APPROVED_SCOPES) == {"this_proposal_only", "this_task", "this_resource"}
+    for scope in ("this_task", "this_resource"):
+        with pytest.raises(ApprovalError, match="a signed document approves"):
+            approve(engagement_id, proposal_id, approved_scope=scope)
         with engagement_scope(engagement_id) as conn:
-            pid = _escalated_proposal(conn, engagement_id, scope_id).proposal_id
-            outcome = grant_approval(
-                conn, engagement_id=engagement_id, proposal_id=pid,
-                approver="alice", approved_scope=scope)
-            assert outcome.approved_scope == scope
-            assert outcome.stage == "approved"
+            assert conn.execute(text("SELECT count(*) FROM approvals")).scalar_one() == 0
+    outcome = approve(engagement_id, proposal_id, approved_scope="this_proposal_only")
+    assert outcome.approved_scope == "this_proposal_only"
+    assert outcome.stage == "approved"
 
 
 def test_an_unknown_scope_is_refused_and_nothing_is_written(escalated):
     engagement_id, _, proposal_id = escalated
     with engagement_scope(engagement_id) as conn:
         with pytest.raises(ApprovalError, match="approved_scope"):
-            grant_approval(conn, engagement_id=engagement_id,
-                           proposal_id=proposal_id, approver="alice",
-                           approved_scope="approve_everything")
+            approve(engagement_id, proposal_id, conn=conn, approved_scope="approve_everything")
     with engagement_scope(engagement_id) as conn:
         assert conn.execute(text("SELECT count(*) FROM approvals")).scalar_one() == 0
         assert list_pending_approvals(conn, engagement_id=engagement_id)
@@ -421,20 +415,16 @@ def test_only_a_human_approval_proposal_can_be_approved(engagement_id, registry)
             reviewer=HonestFakeReviewer(), policy=_policy(), agent_id="w")
         assert denied.decision == "DENY"
         with pytest.raises(ApprovalError, match="not awaiting a human"):
-            grant_approval(conn, engagement_id=engagement_id,
-                           proposal_id=denied.proposal_id, approver="alice",
-                           approved_scope="this_proposal_only")
+            approve(engagement_id, denied.proposal_id, conn=conn)
 
 
 def test_a_proposal_cannot_be_approved_twice(escalated):
     engagement_id, _, proposal_id = escalated
     with engagement_scope(engagement_id) as conn:
-        grant_approval(conn, engagement_id=engagement_id, proposal_id=proposal_id,
-                       approver="alice", approved_scope="this_proposal_only")
+        # D69-APPROVE, plan item 302: signed both times; one owner, so no second name
+        approve(engagement_id, proposal_id, conn=conn)
         with pytest.raises(ApprovalError, match="already has a live approval"):
-            grant_approval(conn, engagement_id=engagement_id,
-                           proposal_id=proposal_id, approver="bob",
-                           approved_scope="this_task")
+            approve(engagement_id, proposal_id, conn=conn)
 
 
 def test_approval_refused_fail_closed_when_scope_no_longer_authorizes(escalated):
@@ -446,9 +436,7 @@ def test_approval_refused_fail_closed_when_scope_no_longer_authorizes(escalated)
                                 scope_object_id=scope_id, actor="em")
     with engagement_scope(engagement_id) as conn:
         with pytest.raises(ApprovalError, match="fail-closed"):
-            grant_approval(conn, engagement_id=engagement_id,
-                           proposal_id=proposal_id, approver="alice",
-                           approved_scope="this_proposal_only")
+            approve(engagement_id, proposal_id, conn=conn)
     with engagement_scope(engagement_id) as conn:
         assert conn.execute(text("SELECT count(*) FROM approvals")).scalar_one() == 0
         assert conn.execute(text("SELECT count(*) FROM capabilities")).scalar_one() == 0
@@ -482,9 +470,7 @@ def test_a_denied_proposal_cannot_then_be_approved(escalated):
         deny_approval(conn, engagement_id=engagement_id, proposal_id=proposal_id,
                       denier="alice")
         with pytest.raises(ApprovalError, match="already denied"):
-            grant_approval(conn, engagement_id=engagement_id,
-                           proposal_id=proposal_id, approver="bob",
-                           approved_scope="this_proposal_only")
+            approve(engagement_id, proposal_id, conn=conn)
 
 
 # ---------------------------------------------------------------------------

@@ -18,7 +18,8 @@ negotiable:
    ``approvals`` row — ``action_class`` / ``resource`` / ``constraints`` /
    ``valid_until`` / ``approved_by`` / ``approved_scope`` — and ``approved_scope``
    is chosen from §4.7's set (``this_proposal_only`` / ``this_task`` /
-   ``this_resource``). There is no bare "approve everything".
+   ``this_resource``). There is no bare "approve everything". Only ``this_proposal_only`` can be
+   granted (D69-APPROVE): a person signs for one proposal.
 3. **The decision is audited; the viewing is not.** Listing is read-only and
    writes nothing (like D14's `list_effective_policy_layers`). Granting and
    denying go through the existing ``audit/logger.py`` — who, when, which
@@ -37,6 +38,12 @@ negotiable:
    Denial issues nothing and closes the proposal (``approval_denied``).
    The approval records what the approver *saw* (``approvals.snapshot``), and dispatch re-derives
    the world and refuses on any difference (D58-8): an approval only narrows what is allowed.
+6. **An approval is a signed document (D69-APPROVE).** ``grant_approval`` takes the decision
+   document and its signature and asks ``approval_document`` for all of it: that the owner signed
+   it, that it is this engagement's, that it says APPROVE of this proposal, that the present state
+   still gives the same text, that it is in time and not another decision's. Without one it is
+   refused (``signature_required``): no engagement, name or caller is exempt. A denial and a
+   revocation narrow what may run, and need none.
 
 The lease interaction needed no new code: a HUMAN_APPROVAL proposal has no
 capability until it is dispatched, so no capability lease or heartbeat touches it
@@ -60,6 +67,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from control_plane.api import approval_document
 from control_plane.api.function_api import execution_constraints
 from control_plane.audit.logger import record_audit
 from control_plane.canonicalizer.authorization import resolve_authorization
@@ -69,6 +77,7 @@ from control_plane.canonicalizer.target import (
     CanonicalTarget,
     normalize_target,
 )
+from control_plane.capability.broker import APPROVAL_REVOKED
 from control_plane.orchestrator import stages
 from control_plane.provenance import graph
 
@@ -79,6 +88,9 @@ HUMAN_APPROVAL = "HUMAN_APPROVAL"
 #: §4.7's approval scopes, matching the CHECK constraint on ``approvals``.
 #: Offered as an explicit choice, never collapsed into a single yes/no.
 APPROVED_SCOPES = ("this_proposal_only", "this_task", "this_resource")
+
+#: The one a signed document gives: it names proposals, not tasks or resources.
+GRANTED_SCOPE = "this_proposal_only"
 
 #: How long an approval is good for by default. §4.7: an approval must not
 #: back an action indefinitely, and the capability issued from it cannot outlive
@@ -92,7 +104,10 @@ _APPROVED_BUDGET_SECONDS = 120
 
 
 class ApprovalError(RuntimeError):
-    """An approval or denial could not proceed. Nothing was issued (fail-closed)."""
+    """An approval or denial could not proceed. Nothing was issued (fail-closed). ``code`` is one of
+    ``approval_document.REASONS`` when the document or its absence is why."""
+
+    code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -114,8 +129,8 @@ def list_pending_approvals(
 ) -> list[dict[str, Any]]:
     """Proposals OPA sent to HUMAN_APPROVAL that no human has decided yet.
 
-    Pending = ``decision = 'HUMAN_APPROVAL'`` with no live approval and no
-    recorded denial. Read-only and RLS-confined; writes nothing (constraint 3).
+    Pending = ``decision = 'HUMAN_APPROVAL'``, still ``awaiting_approval``, with no
+    live approval and no recorded denial. Read-only and RLS-confined; writes nothing (constraint 3).
     The ``decision_reasons`` are OPA's — this function adds no judgement of its
     own about what belongs in the queue (constraint 1).
     """
@@ -124,7 +139,7 @@ def list_pending_approvals(
             SELECT proposal_id, task_id, agent_id, action, target,
                    decision_reasons, created_at
             FROM action_proposals p
-            WHERE decision = :ha
+            WHERE decision = :ha AND pipeline_stage = :waits
               AND NOT EXISTS (
                   SELECT 1 FROM approvals a
                   WHERE a.proposal_id = p.proposal_id AND a.revoked IS FALSE)
@@ -135,7 +150,7 @@ def list_pending_approvals(
             ORDER BY created_at ASC
             LIMIT :limit
         """),
-        {"ha": HUMAN_APPROVAL, "limit": max(0, int(limit))},
+        {"ha": HUMAN_APPROVAL, "waits": stages.AWAITING_APPROVAL, "limit": max(0, int(limit))},
     ).mappings().all()
     return [dict(r) for r in rows]
 
@@ -314,8 +329,10 @@ def preview_approval(
 
 
 def grant_approval(
-    conn: Connection, *, engagement_id: str, proposal_id: str, approver: str,
-    approved_scope: str, valid_for_seconds: int = DEFAULT_APPROVAL_SECONDS,
+    conn: Connection, *, engagement_id: str, proposal_id: str,
+    document: bytes | None = None, signature: bytes | None = None,
+    approved_scope: str = GRANTED_SCOPE, valid_for_seconds: int = DEFAULT_APPROVAL_SECONDS,
+    approver: str | None = None,
 ) -> ApprovalOutcome:
     """Approve an escalated proposal: write the §4.7 object and record the fact (§4.7, D24, D61).
 
@@ -327,15 +344,33 @@ def grant_approval(
     version against the world at that moment. Before any of that, the authorization is
     re-resolved from the registry; if the scope no longer covers this target (retired,
     withdrawn) the approval is refused and nothing is written (constraint 4).
+
+    ``document`` and ``signature`` are the signed decision document (constraint 6), checked here,
+    in full, for this proposal (``approval_document.verify_for_proposal``). Who approved is read
+    from the signature. The approval ends no later than the document.
+
+    ``approver`` is how an approval was asked for before there were signatures; the web console
+    (D29), whose files are fixed, still asks so. To name one is to ask without a signature, and is
+    refused as that, whatever else is given: a name approves nothing.
     """
+    if document is None or signature is None or approver is not None:
+        raise _refusal(approval_document.DocumentRefused(
+            approval_document.SIGNATURE_REQUIRED, "an approval is what a signed document says; "
+            "nothing else approves, from any entrance"))
     if approved_scope not in APPROVED_SCOPES:
         raise ApprovalError(
             f"unknown approved_scope {approved_scope!r}; choose one of "
             f"{APPROVED_SCOPES} (§4.7) — there is no approve-everything"
         )
-    if not approver:
-        raise ApprovalError("an approval must name who granted it (§4.4)")
+    if approved_scope != GRANTED_SCOPE:
+        raise ApprovalError(f"a signed document approves {GRANTED_SCOPE!r}, not {approved_scope!r}")
 
+    # One at a time in an engagement: two documents cannot both find that none was used. And the row
+    # stays what it is from here on: what is read below is what the document is held against.
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                 {"key": f"approval:{engagement_id}"})
+    conn.execute(text("SELECT 1 FROM action_proposals WHERE proposal_id = :p FOR UPDATE"),
+                 {"p": proposal_id})
     row = _load_resolvable(conn, proposal_id)
     target = _stored_target(row)
     authorization = dict(row["authorization"])
@@ -351,12 +386,29 @@ def grant_approval(
             f"({', '.join(resolution.reasons)}); approval refused (fail-closed)"
         )
 
+    try:
+        verified = approval_document.verify_for_proposal(
+            conn, engagement_id=engagement_id, proposal_id=proposal_id, document=document,
+            signature=signature)
+        execution = approval_document.execution_record(
+            conn, row, approval_document.registration_of(engagement_id))
+    except approval_document.DocumentRefused as exc:
+        raise _refusal(exc) from exc
+    approver = f"{approval_document.IDENTITY} {verified.signer}"
+
     approval_id = f"APPR-{uuid.uuid4().hex[:10]}"
     fields = approval_fields(row, target, valid_for_seconds=valid_for_seconds)
-    snapshot = approval_snapshot(row, target, resolution, resolve_metadata(conn, target=target))
+    snapshot = {
+        **approval_snapshot(row, target, resolution, resolve_metadata(conn, target=target)),
+        # What it runs with, and the document itself: the dispatch asks for both again.
+        "execution": execution,
+        "document": {"sha256": verified.sha256, "one_time_code": verified.one_time_code,
+                     "not_valid_after": verified.not_valid_after.isoformat(),
+                     "text": verified.text, "signature": verified.signature},
+    }
     resource = fields["resource"]
     constraints = fields["constraints"]
-    valid_until = fields["valid_until"]
+    valid_until = min(fields["valid_until"], verified.not_valid_after)
 
     # The stage and the approval row commit together. The transition goes first: it takes the row
     # lock, so a concurrent approval or denial waits and then finds the stage moved. The approval
@@ -391,13 +443,60 @@ def grant_approval(
         subject_id=proposal_id, decision="APPROVED",
         payload={"approval_id": approval_id, "approved_scope": approved_scope,
                  "valid_until": valid_until.isoformat(),
-                 "action_class": row["action"], "resource": resource},
+                 "action_class": row["action"], "resource": resource,
+                 "document_sha256": verified.sha256, "one_time_code": verified.one_time_code},
     )
 
     return ApprovalOutcome(
         approval_id=approval_id, proposal_id=proposal_id,
         approved_scope=approved_scope,
     )
+
+
+def _refusal(refused: approval_document.DocumentRefused) -> ApprovalError:
+    error = ApprovalError(str(refused))
+    error.code = refused.code
+    return error
+
+
+def revoke_approval(
+    conn: Connection, *, engagement_id: str, proposal_id: str, revoker: str, reason: str = "",
+) -> str:
+    """Take back an approval nothing has dispatched yet, and close its proposal
+    (``approval_revoked``). Returns the approval's id.
+
+    It narrows what may run, so it needs no signature. A proposal that is not ``approved`` is
+    refused: one whose capability was issued has begun, and a container that runs is not stopped by
+    this. The proposal is finished and does not wait again; what is still wanted is proposed anew.
+    """
+    if not revoker:
+        raise ApprovalError("a revocation must name who made it (§4.4)")
+    approval_id = conn.execute(
+        text("SELECT stage_detail FROM action_proposals WHERE proposal_id = :p "
+             "AND pipeline_stage = :approved"),
+        {"p": proposal_id, "approved": stages.APPROVED}).scalar_one_or_none()
+    if not approval_id:
+        raise ApprovalError(f"proposal {proposal_id!r} has no approval that nothing dispatched")
+    try:
+        stages.take(conn, proposal_id, expected=stages.APPROVED, new=stages.CLOSED,
+                    detail=APPROVAL_REVOKED)
+    except stages.StageConflict as exc:
+        raise ApprovalError(f"proposal {proposal_id!r} was dispatched meanwhile") from exc
+    conn.execute(text("UPDATE approvals SET revoked = TRUE WHERE approval_id = :a "
+                      "AND proposal_id = :p"), {"a": approval_id, "p": proposal_id})
+    record_audit(
+        engagement_id=engagement_id, actor=revoker, event_type="approval.revoked",
+        subject_type="action_proposal", subject_id=proposal_id, decision="REVOKED",
+        reasons=(reason,) if reason else (),
+        payload={"approval_id": approval_id, "reason": reason},
+    )
+    try:
+        with conn.begin_nested():
+            graph.record_provenance(conn, proposal_id=proposal_id, engagement_id=engagement_id)
+    except SQLAlchemyError:
+        logger.error("provenance for revoked %s was not recorded; "
+                     "graph.record_provenance can be run again", proposal_id)
+    return approval_id
 
 
 def deny_approval(

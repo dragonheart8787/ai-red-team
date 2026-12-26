@@ -45,6 +45,7 @@ from control_plane.orchestrator import stages
 from control_plane.plan_fit import goal_fit as gf
 from control_plane.policy.merge import ALLOW, PolicyLayer, merge_policy
 from control_plane.state.db import engagement_scope
+from tests.approval_support import signing  # noqa: F401
 from tests.task_support import GOALS, task_for
 from tests.test_approved_dispatch import CIDR, HOST, _proposal, approve, rows
 from tests.test_pipeline_stages import FakeSandbox, assert_coherent, only, snapshot

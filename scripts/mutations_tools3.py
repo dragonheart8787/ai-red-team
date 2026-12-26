@@ -121,10 +121,11 @@ CATALOGUE = [
         "        if not self._optional.http_fingerprint:\n", "        if False:\n",
         targets=(W3 + "[off]",)),
     one("M21", "it runs in the image it was given", (W4,), ADAPTER,
-        "            actor=self._actor, sandbox=sandbox_for_action(carried.action, self._sandbox),\n"
-        "            idempotency_key=idempotency_key)\n\n    # -- 10. complete",
-        "            actor=self._actor, sandbox=self._sandbox,\n"
-        "            idempotency_key=idempotency_key)\n\n    # -- 10. complete"),
+        "            actor=self._actor, idempotency_key=idempotency_key,\n"
+        "            **parameters_for(carried.action, sandbox=self._sandbox, values=self._optional))"
+        "\n\n    # -- 10. complete",
+        "            actor=self._actor, idempotency_key=idempotency_key, sandbox=self._sandbox)"
+        "\n\n    # -- 10. complete"),
     one("M22", "what the model reads about it is shown with web.get alone", (S2,), WORKER,
         "        if HTTP_FINGERPRINT in actions:\n", "        if WEB_GET in actions:\n"),
     one("M23", "the model is not told what it reads", (S3,), WORKER,

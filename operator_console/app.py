@@ -10,8 +10,9 @@ field: there is no model to send text to.
 
 Nothing here decides anything. A read calls ``query_state`` / ``query_findings`` /
 ``list_pending_approvals`` / ``reconstruct_task_history`` through ``ui_reader_scope`` (SELECT only);
-approve and deny call ``control_plane.api.approvals`` as ``operator-ui``; a simulation engagement
-is made by ``operator_console.engagements``; a run is the child process ``operator_console.runner``.
+deny calls ``control_plane.api.approvals`` as ``operator-ui``, approve is refused there (409:
+it takes a signature); a simulation engagement is made by ``operator_console.engagements``; a run
+is the child process ``operator_console.runner``.
 ``control_plane/web/`` (D29) is neither imported nor mounted.
 
 **The page (D69-UI-2, plan item 227).** ``/`` and ``/assets/app.js`` and ``/assets/app.css`` serve
@@ -269,19 +270,18 @@ def create_app(*, token: str, port: int) -> FastAPI:
             excerpt[:EXCERPT_MAX],
             headers={"X-Excerpt-Truncated": "true" if len(excerpt) > EXCERPT_MAX else "false"})
 
-    # -- approve and deny: D24's functions, as the operator ------------------------------------
+    # -- approve (refused: it takes a signature) and deny: D24's functions ----------------------
 
     @app.post("/api/engagements/{eid}/approvals/{pid}/approve")
     def post_approve(eid: EngagementId, pid: ProposalId, body: ApproveBody) -> dict[str, Any]:
+        """Always 409, ``signature_required`` (D69-APPROVE): an approval is a document its owner
+        signed, and this console has none to give. The function itself says so."""
         with engagement_scope(eid) as conn:
             try:
-                outcome = grant_approval(
-                    conn, engagement_id=eid, proposal_id=pid, approver=ACTOR,
-                    approved_scope=body.approved_scope, valid_for_seconds=body.valid_for_seconds)
+                grant_approval(conn, engagement_id=eid, proposal_id=pid)
             except ApprovalError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"approval_id": outcome.approval_id, "proposal_id": outcome.proposal_id,
-                "approved_scope": outcome.approved_scope, "stage": outcome.stage}
+        raise HTTPException(status_code=409, detail="signature_required")
 
     @app.post("/api/engagements/{eid}/approvals/{pid}/deny")
     def post_deny(eid: EngagementId, pid: ProposalId, body: DenyBody) -> dict[str, str]:

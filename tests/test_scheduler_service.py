@@ -21,6 +21,7 @@ from control_plane.scheduler import state, vocab
 from control_plane.scheduler.lock import SingletonLock
 from control_plane.scheduler.service import Scheduler, StopService
 from tests import scheduler_support as sup
+from tests.approval_support import owner_signs
 from tests.helpers import committing_scope
 from tests.test_scheduler_skips import RecordingSandbox
 
@@ -33,9 +34,11 @@ def world(engagement_id, registry):
     sup.publish_engagement_policy(engagement_id)
     scope_id = sup.register_scope(registry, type="cidr", value=CIDR)
     sup.enroll(engagement_id)
-    pid = sup.approved_proposal(engagement_id, scope_id, host=HOST)
-    yield {"engagement_id": engagement_id, "scope_id": scope_id, "proposal_id": pid}
-    sup.withdraw(engagement_id)
+    # D69-APPROVE, plan item 302: signed here, so that a file borrowing this fixture has it too
+    with owner_signs():
+        pid = sup.approved_proposal(engagement_id, scope_id, host=HOST)
+        yield {"engagement_id": engagement_id, "scope_id": scope_id, "proposal_id": pid}
+        sup.withdraw(engagement_id)
 
 
 def _stage(w):

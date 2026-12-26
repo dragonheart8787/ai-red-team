@@ -38,6 +38,11 @@ credential (D58 report §5). ``ad.collect`` therefore still cannot run on this p
 :func:`dispatch_approved` and ACCEPTANCE 5.56. Choosing a credential for an approved proposal is
 D58-15's question and is not answered by threading a caller-supplied id through here.
 
+**Held to its signature (D69-APPROVE).** The last thing the re-validation asks is the signed
+document the approval keeps: it is verified again, whole, for this proposal, and the values the
+action runs with (networks, nameserver, image) are the registered ones the approval recorded, never
+the caller's (``caller_values_refused``). A row somebody wrote into ``approvals`` approves nothing.
+
 The state a proposal sits in between the grant and this call is ``approved`` (``stages.APPROVED``),
 visible with :func:`list_approved_awaiting_dispatch`.
 """
@@ -46,11 +51,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import Connection, text
 
 from agents.base_agent import ProposedAction
+from control_plane.api import approval_document, execution_parameters
 from control_plane.api import function_api as fa
 from control_plane.api.approvals import (
     _APPROVED_BUDGET_SECONDS,
@@ -66,6 +73,7 @@ from control_plane.plan_fit import relation as plan_relation
 from control_plane.policy.merge import EffectivePolicy
 from control_plane.registry.scope_registry import list_scope_objects
 from control_plane.state.db import engagement_scope
+from tool_gateway.sandbox import DockerSandbox
 
 # Why a post-approval re-validation refuses. Stable codes: they land in the stage detail, the audit
 # trail and the outcome.
@@ -79,6 +87,8 @@ CLASSIFICATION_CHANGED = "classification_changed"
 POLICY_NOW_DENIES = "policy_now_denies"
 NEW_APPROVAL_REASONS = "new_approval_reasons"
 SCOPE_EXCEEDS_APPROVAL = "execution_scope_exceeds_approval"
+# D69-APPROVE: the caller of a dispatch gives none of the registered values.
+CALLER_VALUES_REFUSED = "caller_values_refused"
 
 
 def list_approved_awaiting_dispatch(
@@ -223,7 +233,42 @@ def _rederive(
         valid_for_seconds=0)["capability_constraints"])
     if derived != approved_constraints(approval):
         reasons.append(SCOPE_EXCEEDS_APPROVAL)
+    if not reasons:
+        refused = _document_refusal(engagement_id, proposal, approved)
+        if refused is not None:
+            reasons.append(refused)
     return tuple(dict.fromkeys(reasons))
+
+
+def _document_refusal(engagement_id: str, proposal: Mapping[str, Any],
+                      approved: Mapping[str, Any]) -> str | None:
+    """Why the signed document the approval keeps does not approve this proposal now, or None
+    (D69-APPROVE). A row of ``approvals`` is not believed for being there: whoever can write one
+    cannot sign. The values it is to run with have to be the registered ones still."""
+    kept = approved.get("document")
+    kept = kept if isinstance(kept, Mapping) else {}
+    given = [kept.get(name) for name in ("text", "signature")]
+    if not all(isinstance(value, str) for value in given):
+        return approval_document.SIGNATURE_REQUIRED
+    try:
+        with engagement_scope(engagement_id) as conn:
+            # What is verified is what was read, and will run: not a row changed in between.
+            present = conn.execute(
+                text('SELECT action, target, "authorization" FROM action_proposals '
+                     "WHERE proposal_id = :p FOR UPDATE"),
+                {"p": proposal["proposal_id"]}).mappings().one()
+            if any(present[name] != proposal[name] for name in present):
+                return TARGET_CHANGED
+            approval_document.verify_approved(
+                conn, engagement_id=engagement_id, proposal_id=proposal["proposal_id"],
+                document=given[0].encode(), signature=given[1].encode())
+            now = approval_document.execution_record(
+                conn, proposal, approval_document.registration_of(engagement_id))
+    except approval_document.DocumentRefused as exc:
+        return exc.code
+    if _normalised(now) != approved.get("execution"):
+        return approval_document.EXECUTION_VALUES_CHANGED
+    return None
 
 
 def dispatch_approved(
@@ -253,7 +298,12 @@ def dispatch_approved(
     * any later or terminal stage  -- reported from the committed rows, **not re-run**. Calling
       this twice dispatches once: the first call's ``approved -> capability_issued`` transition is
       a conditional UPDATE, so the second finds the stage moved on. A proposal found
-      ``dispatching`` is the reconciler's, as in ``propose_action``.
+      ``dispatching`` is the reconciler's, as in ``propose_action``; so is one found
+      ``capability_issued``, whose approval this call has not verified
+      (``approval_not_revalidated``).
+    * ``approved``, and a network, proxy or certificate given for an action whose values are
+      registered (``execution_parameters.REGISTERED_VALUES``) -- refused
+      (``caller_values_refused``), and the approval stands.
     * unknown to this engagement   -- refused (``unknown_proposal``); RLS makes another
       engagement's id the same.
 
@@ -303,16 +353,31 @@ def dispatch_approved(
         changes_state=row["changes_state"], reason=row["reason"] or "",
         requested_capability_ttl_seconds=row["requested_capability_ttl_seconds"] or 60,
     )
+    given = {"network_allowlist": network_allowlist, "proxy_url": proxy_url,
+             "ca_cert_pem": ca_cert_pem, "proxy_cert_spki": proxy_cert_spki}
+    parameters: dict[str, Any] = {"sandbox": sandbox}
+    stage = row["pipeline_stage"]
+    approval = _approval_row(engagement_id, row["stage_detail"]) \
+        if stage == stages.APPROVED else None
+    if stage == stages.APPROVED and row["action"] in execution_parameters.REGISTERED_VALUES:
+        # What it runs with is what was signed for: the approval's own record of it, which the
+        # re-validation below compares with the registration before anything is issued.
+        if any(value is not None for value in given.values()):
+            return fa.ActionOutcome(
+                decision=fa.HUMAN_APPROVAL, proposal_id=proposal_id, failure=CALLER_VALUES_REFUSED)
+        try:
+            parameters = execution_parameters.parameters_for(
+                row["action"], sandbox=sandbox if sandbox is not None else DockerSandbox(),
+                values=SimpleNamespace(**dict((approval or {})["snapshot"]["execution"])))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            pass    # a record without them: the re-validation refuses it and closes the proposal
     run = fa._Run(
         engagement_id=engagement_id, proposal=proposal, target=target, reviewer=None,
-        policy=None, agent_id=row["agent_id"], actor=actor, sandbox=sandbox,
-        network_allowlist=network_allowlist, execution_context=execution_context,
+        policy=None, agent_id=row["agent_id"], actor=actor, execution_context=execution_context,
         capability_ttl_seconds=row["requested_capability_ttl_seconds"] or 60,
         requested_budget=Budget(max_duration_seconds=_APPROVED_BUDGET_SECONDS),
-        proxy_url=proxy_url, ca_cert_pem=ca_cert_pem, proxy_cert_spki=proxy_cert_spki,
-        credential_id=None,
+        credential_id=None, **{**given, **parameters},
     )
-    stage = row["pipeline_stage"]
     if stage == stages.AWAITING_APPROVAL:
         return fa.ActionOutcome(
             decision=fa.HUMAN_APPROVAL, proposal_id=proposal_id, failure="not_approved",
@@ -326,7 +391,6 @@ def dispatch_approved(
                 decision=fa.HUMAN_APPROVAL, proposal_id=proposal_id,
                 failure="approval_missing",
             )
-        approval = _approval_row(engagement_id, approval_id)
         run.jit = fa._JitIssue(
             approval_id=approval_id,
             # The approval's own record is the ceiling for what is issued.

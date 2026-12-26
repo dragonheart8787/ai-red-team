@@ -11,7 +11,6 @@
   const POLL_MS = 1000;
   const MAX_ROUNDS = 8;
   const TOKEN_HEADER = "X-Operator-Token";
-  const APPROVE_BODY = { approved_scope: "this_proposal_only", valid_for_seconds: 600 };
 
   const token = new URLSearchParams(location.hash.slice(1)).get("token") || "";
   history.replaceState(null, "", location.pathname + location.search);
@@ -322,8 +321,8 @@
     if (proposal.decision === "HUMAN_APPROVAL" && approval === "pending") {
       const actions = $("tpl-actions").content.cloneNode(true);
       pane.appendChild(actions);
-      $("approve").addEventListener("click", () => decide("approve", proposal.proposal_id));
-      $("deny").addEventListener("click", () => decide("deny", proposal.proposal_id));
+      /* "approve" stays disabled: the server answers 409 signature_required to it */
+      $("deny").addEventListener("click", () => deny(proposal.proposal_id));
     }
   }
 
@@ -355,11 +354,11 @@
     }
   }
 
-  async function decide(kind, proposalId) {
+  async function deny(proposalId) {
     setError("");
     try {
-      const path = "/api/engagements/" + state.engagementId + "/approvals/" + proposalId + "/" + kind;
-      await api("POST", path, kind === "approve" ? APPROVE_BODY : {});
+      const path = "/api/engagements/" + state.engagementId + "/approvals/" + proposalId + "/deny";
+      await api("POST", path, {});
       await refresh();
       await select(proposalId);
     } catch (failure) {

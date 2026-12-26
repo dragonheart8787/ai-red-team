@@ -75,6 +75,7 @@ _TIME = "%Y-%m-%dT%H:%M:%SZ"
 # -- why a document is refused: a closed list ------------------------------------------------------
 NOT_REGISTERED = "approval_not_registered"
 SIGNERS_REFUSED = "allowed_signers_refused"
+SIGNATURE_REQUIRED = "signature_required"
 SIGNATURE_INVALID = "signature_invalid"
 DOCUMENT_EXPIRED = "document_expired"
 DOCUMENT_FROM_LATER = "document_from_later"
@@ -95,8 +96,9 @@ EXECUTION_VALUES_MISSING = "execution_values_missing"
 EXECUTION_VALUES_CHANGED = "execution_values_changed"
 SOURCE_EVIDENCE_REFUSED = "source_evidence_refused"
 REASONS = (
-    NOT_REGISTERED, SIGNERS_REFUSED, SIGNATURE_INVALID, DOCUMENT_EXPIRED, DOCUMENT_FROM_LATER,
-    DOCUMENT_ALREADY_USED, DOCUMENT_DIFFERS, NOT_COMMITTED, REQUEST_BEFORE_REGISTRATION,
+    NOT_REGISTERED, SIGNERS_REFUSED, SIGNATURE_REQUIRED, SIGNATURE_INVALID, DOCUMENT_EXPIRED,
+    DOCUMENT_FROM_LATER, DOCUMENT_ALREADY_USED, DOCUMENT_DIFFERS, NOT_COMMITTED,
+    REQUEST_BEFORE_REGISTRATION,
     NOTHING_WAITS, PROPOSAL_NOT_FOUND, PROPOSAL_NOT_IN_DOCUMENT, NOT_APPROVED_IN_DOCUMENT,
     REASONS_DIFFER, OPINION_MISSING, AUTHORIZATION_GONE, TARGET_NOT_CANONICALIZABLE,
     VALUE_NOT_PRINTABLE, EXECUTION_VALUES_MISSING, EXECUTION_VALUES_CHANGED,
@@ -352,27 +354,40 @@ def _image(action: str, registration: ApprovalRegistration) -> str:
     return registered
 
 
-def _runs_with(row: Mapping[str, Any], registration: ApprovalRegistration | None) -> str:
-    """The values the action would run with: the registration's, never the proposal's."""
-    if registration is None:
-        return "NOT REGISTERED: this proposal cannot be approved"
-    action, target = row["action"], row["target"]
-    image = f"image {_image(action, registration)}"
+def execution_values(row: Mapping[str, Any], registration: ApprovalRegistration) -> dict[str, Any]:
+    """The values the action runs with: the registration's, never the proposal's or a caller's. The
+    document shows them, the approval keeps them, and the dispatch asks for them again."""
+    action = row["action"]
+    values: dict[str, Any] = {"image": _image(action, registration)}
 
-    def needed(*values: object) -> None:
-        if not all(values):
-            raise DocumentRefused(EXECUTION_VALUES_MISSING, action)
+    def needed(*names: str) -> None:
+        for name in names:
+            value = getattr(registration, name)
+            if not value:
+                raise DocumentRefused(EXECUTION_VALUES_MISSING, f"{action}: {name}")
+            values[name] = list(value) if isinstance(value, tuple) else value
 
     if action == "dns.resolve":
-        needed(registration.dns_server, registration.dns_network_allowlist)
-        if target.get("dns_server") != registration.dns_server:
+        needed("dns_server", "dns_network_allowlist")
+        if row["target"].get("dns_server") != registration.dns_server:
             raise DocumentRefused(EXECUTION_VALUES_CHANGED, "the proposal has another nameserver")
-        return _plain(f"nameserver {registration.dns_server}; network "
-                      f"{', '.join(registration.dns_network_allowlist)}; {image}")
     if action == FINGERPRINT_SOURCE_ACTION:
-        needed(registration.web_tool_network, registration.web_target_network)
-        return _plain(f"tool network {registration.web_tool_network}; target network "
-                      f"{registration.web_target_network}; {image}")
+        needed("web_tool_network", "web_target_network")
+    return values
+
+
+def _runs_with(row: Mapping[str, Any], registration: ApprovalRegistration | None) -> str:
+    """The same values as a person reads them."""
+    if registration is None:
+        return "NOT REGISTERED: this proposal cannot be approved"
+    action, values = row["action"], execution_values(row, registration)
+    image = f"image {values['image']}"
+    if action == "dns.resolve":
+        return _plain(f"nameserver {values['dns_server']}; network "
+                      f"{', '.join(values['dns_network_allowlist'])}; {image}")
+    if action == FINGERPRINT_SOURCE_ACTION:
+        return _plain(f"tool network {values['web_tool_network']}; target network "
+                      f"{values['web_target_network']}; {image}")
     if action == whatweb.ACTION:
         return f"no network; {image}"
     if action in NETWORK_ACTIONS:
@@ -389,12 +404,20 @@ _NEWER_SQL = """
 """
 
 
-def _reads(conn: Connection, row: Mapping[str, Any], target: Any,
-           written_at: datetime) -> tuple[str, str]:
-    """The two lines about the evidence the action reads: which, and whether it was the newest."""
-    if row["action"] != whatweb.ACTION:
-        return "reads: none", "a newer fetch of the same target before this was written: no"
-    source = row["target"].get("source_evidence_id")
+def execution_record(conn: Connection, row: Mapping[str, Any],
+                     registration: ApprovalRegistration) -> dict[str, Any]:
+    """:func:`execution_values`, and the evidence the action reads with its sha256: what an
+    approval keeps, as JSON gives it back."""
+    values = execution_values(row, registration)
+    if row["action"] == whatweb.ACTION:
+        found, _ = _source(conn, row, normalize_target(dict(row["target"])))
+        values["source_evidence_id"] = found["evidence_id"]
+        values["source_raw_sha256"] = found["raw_sha256"]
+    return values
+
+
+def _source(conn: Connection, row: Mapping[str, Any], target: Any) -> tuple[Mapping[str, Any], str]:
+    """The web.get evidence an ``http.fingerprint`` names, and the URL both are of."""
     try:
         url = whatweb.target_url(row["target"], target.logical_identity.value)
     except AdapterError as exc:
@@ -405,10 +428,20 @@ def _reads(conn: Connection, row: Mapping[str, Any], target: Any,
              "JOIN capabilities c ON c.capability_id = r.capability_id "
              "WHERE e.evidence_id = :e AND c.action = :action AND r.status = :succeeded "
              "AND r.normalized_params ->> 'url' = :url"),
-        {"e": source, "action": FINGERPRINT_SOURCE_ACTION, "succeeded": SUCCEEDED, "url": url},
+        {"e": row["target"].get("source_evidence_id"), "action": FINGERPRINT_SOURCE_ACTION,
+         "succeeded": SUCCEEDED, "url": url},
     ).mappings().one_or_none()
     if found is None:
         raise DocumentRefused(SOURCE_EVIDENCE_REFUSED, "no web.get of the same URL has that id")
+    return found, url
+
+
+def _reads(conn: Connection, row: Mapping[str, Any], target: Any,
+           written_at: datetime) -> tuple[str, str]:
+    """The two lines about the evidence the action reads: which, and whether it was the newest."""
+    if row["action"] != whatweb.ACTION:
+        return "reads: none", "a newer fetch of the same target before this was written: no"
+    found, url = _source(conn, row, target)
     newer = conn.execute(text(_NEWER_SQL), {
         "action": FINGERPRINT_SOURCE_ACTION, "succeeded": SUCCEEDED, "url": url,
         "read": found["raw_collected_at"], "written": written_at}).scalar_one()
@@ -632,10 +665,12 @@ def _check_unused(conn: Connection, sha256: str, code: str, *, begun: bool) -> N
 
 
 def _signed(conn: Connection, engagement_id: str, document: bytes, signature: bytes, *,
-            begun: bool) -> tuple[Verified, ApprovalRegistration, str, datetime]:
-    """What both checks begin with: the signature first, then the committed request, the time and
-    whether it was used."""
+            begun: bool | None) -> tuple[Verified, ApprovalRegistration, str, datetime]:
+    """What every check begins with: the signature first, then the committed request, the time and
+    whether it was used (``begun`` is None when what it approved is being run: it was)."""
     registration = registration_of(engagement_id)
+    if document is None or signature is None:
+        raise DocumentRefused(SIGNATURE_REQUIRED, "an approval is what a signed document says")
     if not isinstance(document, bytes) or not isinstance(signature, bytes):
         raise DocumentRefused(SIGNATURE_INVALID, "a document and a signature are bytes")
     signers, fingerprint = _signers(registration)
@@ -653,7 +688,8 @@ def _signed(conn: Connection, engagement_id: str, document: bytes, signature: by
     if now >= until:
         raise DocumentRefused(DOCUMENT_EXPIRED, f"not valid after {until.strftime(_TIME)}")
     sha256 = hashlib.sha256(document).hexdigest()
-    _check_unused(conn, sha256, code, begun=begun)
+    if begun is not None:
+        _check_unused(conn, sha256, code, begun=begun)
     return (Verified(text=whole, signature=signature.decode("ascii"), sha256=sha256,
                      one_time_code=code, not_valid_after=until, signer=fingerprint,
                      decisions=decisions), registration, request, written_at)
@@ -676,8 +712,20 @@ def verify_for_proposal(conn: Connection, *, engagement_id: str, proposal_id: st
     """The document as the approval of this one proposal: all of :func:`verify_document`'s checks of
     the file, the decision ``APPROVE`` for it, and its block and the header made again. The others
     may have been decided meanwhile; none may have come."""
+    return _for_proposal(conn, engagement_id, proposal_id, document, signature, approved=False)
+
+
+def verify_approved(conn: Connection, *, engagement_id: str, proposal_id: str, document: bytes,
+                    signature: bytes) -> Verified:
+    """The same when the proposal is about to run: the document has been used, by this proposal's
+    approval, and what has come since is nothing to it."""
+    return _for_proposal(conn, engagement_id, proposal_id, document, signature, approved=True)
+
+
+def _for_proposal(conn: Connection, engagement_id: str, proposal_id: str, document: bytes,
+                  signature: bytes, *, approved: bool) -> Verified:
     verified, registration, request, written_at = _signed(
-        conn, engagement_id, document, signature, begun=True)
+        conn, engagement_id, document, signature, begun=None if approved else True)
     decision = verified.decisions.get(proposal_id)
     if decision is None:
         raise DocumentRefused(PROPOSAL_NOT_IN_DOCUMENT, proposal_id)
@@ -686,7 +734,7 @@ def verify_for_proposal(conn: Connection, *, engagement_id: str, proposal_id: st
     _check_block(conn, engagement_id=engagement_id, proposal_id=proposal_id, request=request,
                 decisions=verified.decisions, registration=registration, written_at=written_at,
                 code=verified.one_time_code)
-    if {row["proposal_id"] for row in _waiting(conn)} - set(verified.decisions):
+    if not approved and {row["proposal_id"] for row in _waiting(conn)} - set(verified.decisions):
         raise DocumentRefused(DOCUMENT_DIFFERS, "a proposal waits that the document does not have")
     return verified
 

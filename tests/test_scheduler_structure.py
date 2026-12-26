@@ -19,6 +19,7 @@ import pytest
 
 from control_plane.scheduler import emit, vocab
 from tests import scheduler_support as sup
+from tests.approval_support import signing  # noqa: F401
 from tests.test_scheduler_skips import RecordingSandbox
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -209,8 +210,7 @@ def test_what_the_scheduler_really_wrote_carries_no_goal_target_or_scope_text(
     small = sup.register_scope(registry, type="cidr", value=narrow)
     sup.enroll(engagement_id)
     try:
-        sup.approved_proposal(engagement_id, scope, host=host)
-        sup.approved_proposal(engagement_id, small, host="10.96.72.66")
+        sup.approved_proposals(engagement_id, (scope, host), (small, "10.96.72.66"))
         sup.pause(engagement_id)
         with sup.running(RecordingSandbox()) as sched:
             sched.tick()
