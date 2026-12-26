@@ -18,17 +18,22 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from sqlalchemy import text
 
 from agents.base_agent import ProposedAction, ReviewerOpinion
 from control_plane.api import approval_document as doc
 from control_plane.api import approval_registration
 from control_plane.api.approval_registration import ApprovalRegistration
+from control_plane.api.approvals import ApprovalOutcome, grant_approval
 from control_plane.api.function_api import propose_action
 from control_plane.policy.merge import ALLOW, PolicyLayer, merge_policy
+from control_plane.state.db import engagement_scope
 from tests.helpers import committing_scope
 from tests.task_support import attach_task
 
@@ -152,6 +157,82 @@ class Desk:
         words = decisions or (doc.APPROVE,) * made.count("\ndecision: ")
         document = doc.fill_in(made, [f"decision: {word}" for word in words]).encode()
         return document, sign(document)
+
+
+class Owner:
+    """A :class:`Desk` for a file whose tests need a person's approval and are not about the
+    document. It is made at the first approval, so a test that approves nothing pays nothing."""
+
+    def __init__(self) -> None:
+        self._patched, self._directory = pytest.MonkeyPatch(), None
+        self._desk: Desk | None = None
+        self._documents: dict[str, tuple[bytes, bytes]] = {}
+
+    @property
+    def desk(self) -> Desk:
+        if self._desk is None:
+            self._directory = tempfile.TemporaryDirectory(prefix="cyberorch-test-desk-")
+            self._desk = Desk(self._patched, Path(self._directory.name))
+        return self._desk
+
+    def document(self, engagement_id: str) -> tuple[bytes, bytes]:
+        """The engagement's one document: it approves every proposal that waits when it is first
+        asked for. Where none can be made (nothing waits, or a row that cannot be shown), signed
+        words that approve nothing: what refuses then is the product, for its own reason."""
+        if engagement_id not in self._documents:
+            try:
+                self._documents[engagement_id] = self.desk.signed(engagement_id)
+            except (doc.DocumentRefused, ValueError):
+                nothing = b"no document can be made of this\n"
+                return nothing, sign(nothing)
+        return self._documents[engagement_id]
+
+    def close(self) -> None:
+        self._patched.undo()
+        if self._directory is not None:
+            self._directory.cleanup()
+
+
+_SIGNING: list[Owner] = []
+
+
+@contextmanager
+def owner_signs() -> Iterator[Owner]:
+    owner = Owner()
+    _SIGNING.append(owner)
+    try:
+        yield owner
+    finally:
+        _SIGNING.remove(owner)
+        owner.close()
+
+
+@pytest.fixture(autouse=True)
+def signing() -> Iterator[Owner]:
+    """Import it into a test file and its tests may call :func:`approve`."""
+    with owner_signs() as owner:
+        yield owner
+
+
+def approve(engagement_id: str, proposal_id: str, *, conn=None, **more) -> ApprovalOutcome:
+    """``grant_approval`` with a document signed for this test. Outside ``owner_signs`` nobody
+    signs, and the refusal is the product's."""
+    document = signature = None
+    if _SIGNING:
+        document, signature = _SIGNING[-1].document(engagement_id)
+    given = {"engagement_id": engagement_id, "proposal_id": proposal_id, "document": document,
+             "signature": signature, **more}
+    if conn is not None:
+        return grant_approval(conn, **given)
+    with engagement_scope(engagement_id) as own:
+        return grant_approval(own, **given)
+
+
+def signer() -> str:
+    """What ``approved_by`` and the audit record name: the identity and the key's fingerprint."""
+    shown = subprocess.run([doc.SSH_KEYGEN, "-l", "-f", str(key().with_suffix(".pub"))],
+                           check=True, capture_output=True, text=True).stdout
+    return f"{doc.IDENTITY} {shown.split()[1]}"
 
 
 def propose(engagement_id: str, action: str, target: dict, *, scope: str, reviewer=None,

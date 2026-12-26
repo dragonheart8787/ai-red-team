@@ -26,6 +26,8 @@ owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解
 | 〔修正 4〕 | 核可的到期時間不晚於文件的 `not valid after` | 第 7 節 |
 | 〔修正 5〕 | 呼叫 `ssh-keygen` 的固定方式；任何例外都是驗證失敗 | 第 2 節 |
 | 〔修正 6〕 | 實作時補的登記表與其他差異 | 第 3、4、5、8、15 節 |
+| 〔修正 7〕 | 第二組實作時的差異：網頁主控台的兩個檔案不改；沒有登記執行值的動作 | 第 7、8、15 節 |
+| 〔修正 8〕 | 審查第二組時的決定：執行步驟只接受封閉清單；漏列的測試檔；R51、R52 | 第 6、14、15 節 |
 
 ---
 
@@ -333,6 +335,8 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 
 `approved_by` 寫 `owner` 與公鑰指紋，不再是呼叫者給的自由字串。
 
+〔修正 8〕執行步驟只接受封閉清單：`network.scan`、`network.recon`、`dns.resolve`、`web.get`、`http.fingerprint`。文件中有其他動作時，即使已簽章也**整份拒絕**，並給原因碼 `action_not_executable`。
+
 ---
 
 ## 7. `grant_approval` 要求已驗證的決定
@@ -372,6 +376,8 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 | `control_plane/web/app.py` | `POST …/approve` 以自由填寫的 `approver` 核可 | 一律 409，內容為 `signature_required`，不寫入。預覽、清單與拒絕照舊 |
 | `operator_console/app.py` | 只收 `ENG-SIM-` 加 12 位十六進位；以 `operator-ui` 核可 | 核可一律 409，內容為 `signature_required`。模擬的誘餌情境仍會停在待核可，拒絕仍可用；**在畫面上按核可並繼續執行的示範不再可用**，頁面要改為說明原因 |
 
+〔修正 7〕`control_plane/web/app.py` 與它的頁面被 `test_d69_ui1.py` 的 S6 逐位元釘住，所以**不改這兩個檔案**。`grant_approval` 保留 `approver` 參數，但帶了它就是 `signature_required`，不論還帶了什麼；這個網頁照原樣呼叫，得到的就是 409 與原因。頁面上的按鈕仍可按，按下後顯示拒絕的原因。
+
 測試也沒有豁免。需要核可的測試要臨時產生金鑰，並在測試程序內替換 `allowed_signers` 的常數；產品程式不提供參數或環境變數來替換。目前呼叫核可或核可後執行的測試檔有 20 個（讀碼），是這個決定的主要成本。
 
 ### 若要恢復豁免，需要什麼（另行決定，本設計不採用）
@@ -389,6 +395,7 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 - 值只來自登記，缺值為 `execution_values_missing`，在寫核可之前拒絕。
 - 執行時與目前的登記比對，不同為 `execution_values_changed`。
 - 三個動作（`dns.resolve`、`web.get`、`http.fingerprint`）的呼叫者若自己傳入 `network_allowlist`、`proxy_url` 等，一律拒絕：`caller_values_refused`。`network.scan` 與 `network.recon` 維持現有的核對。
+- 〔修正 7〕其他動作（`web.post`、`web.render`、`ad.collect`、`code.*`）的網路仍由呼叫者給，文件上寫明「未登記」；模型目前提不出這些動作。
 - 「動作 → 執行參數」抽成一個函式，`LoopAdapter._propose_*` 與核可路徑共用。`web.get` 走現有的 run 專屬 proxy。
 - `http.fingerprint` 執行**原本那份**證據，並核對 sha256；不符為 `source_evidence_refused`。
 - 只允許 `this_proposal_only`。
@@ -539,6 +546,14 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 
 丙能確定的是：沒有私鑰就產生不出有效簽章，所以代理無法留下**能通過獨立驗證的**假核可。
 
+〔修正 8〕第二組審查時另記的待辦：
+
+| 編號 | 事情 | 完成前的限制 |
+|---|---|---|
+| R51 | soak 在拋棄式 clone 內提交臨時公鑰與核可登記，走產品的正式驗證路徑，不替換常數。目前 soak 與 `scripts/s8a_effects.py` 的核可一律被拒 | 不得引用 soak 結果證明「核可後派送」可用 |
+| R52 | `web.post`、`web.render`、`ad.collect`、`code.*` 的簽章不涵蓋執行網路，文件標示 `NOT REGISTERED`。接觸真實目標之前，`grant_approval` 必須對沒有登記執行值的動作一律拒絕 | 執行步驟不接受這些動作（第 6 節） |
+| 已知缺口 | `control_plane/web/` 頁面的核可按鈕仍可按，按下後得到 409 | — |
+
 **待辦（未解決）：接觸真實目標之前，執行與驗證必須移到實作代理沒有 root 的機器。** 在那之前，這個設計只適用於 lab。
 
 ---
@@ -583,7 +598,7 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 | `agents/llm/supervisor_base.py` | 開關開啟時的說明文字 | **是** |
 | `scripts/run_shadow.py` | 帳本開關、第二段紀錄、映像 digest 的登記 | 否（雜湊在紀錄的 header） |
 | `scripts/approvals.py` | `approve` 拒絕；新增 `show`、`revoke` | 否 |
-| `control_plane/web/app.py`、`operator_console/`（含頁面） | 核可回 409 與說明 | 否 |
+| `operator_console/`（含頁面） | 核可回 409 與說明；`control_plane/web/` 不改〔修正 7〕 | 否 |
 | `scripts/shadow_lab/engagement_reading.py`、`check_registration.py` | 兩段分開判讀；檢查包含執行步驟 | 否；下次應列入 |
 
 policy：不需要改。migration：不需要。
@@ -598,6 +613,9 @@ policy：不需要改。migration：不需要。
 | `test_r46_numeric_names.py` 的 L 組、`test_d69_r38.py`、`test_d69_nc13.py` | 核可舊資料列；核可後執行 |
 | `test_plan_fit_goal_fit.py`、`test_plan_fit_replay.py` | 核可後重放政策訊號 |
 | `test_scheduler_*.py`、`scheduler_support.py`、`test_reconciler_concurrency.py` | 排程器執行已核可的提案 |
+| `test_docker_health.py` 〔修正 8〕 | 原先漏列：借用 `test_scheduler_service.py` 的 `world`。改的是 `world`，這個檔案不改 |
+| `test_stage_vocabulary.py` 〔修正 8〕 | 原先漏列：檔案登記表為新檔各加一筆。**事後追認** |
+| `test_d69_ui1.py` 的 S6 〔修正 8〕 | 原先漏列：釘住 `control_plane/web/` 的兩個檔案，所以那兩個檔案不改（修正 7）。**事後追認** |
 | `test_d69_ledger.py`、`test_d69_disclose.py` | 帳本值與 digest；開關關閉時應不變 |
 | `test_shadow_stop_events.py` | 誘餌比對抽出共用 |
 | `test_shadow_registration_check.py` | 登記欄位增加時的比對清單 |
