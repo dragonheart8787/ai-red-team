@@ -250,8 +250,13 @@ FILE_REGISTRY = {
         "where there is a run to come and the stored target is no longer canonical (R46)",
     "scripts/mutations_r46.py":
         "quotes the lines of `approved_dispatch` it changes (R46); reads and writes no stage",
+    "scripts/mutations_run_approved.py":
+        "mutation text quoting `stages.` constants (D69-APPROVE, plan item 304)",
     "scripts/mutations_approval_signed.py":
         "quotes the lines of `revoke_approval` it changes (D69-APPROVE); reads and writes no stage",
+    "scripts/run_approved.py":
+        "reads the stages of the document's proposals (`awaiting_approval`, `approved`); moves "
+        "none itself (D69-APPROVE)",
     "control_plane/api/approval_document.py":
         "reads the proposals that are `awaiting_approval`, for the decision document; writes none "
         "(D69-APPROVE)",

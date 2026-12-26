@@ -41,7 +41,9 @@ D58-15's question and is not answered by threading a caller-supplied id through 
 **Held to its signature (D69-APPROVE).** The last thing the re-validation asks is the signed
 document the approval keeps: it is verified again, whole, for this proposal, and the values the
 action runs with (networks, nameserver, image) are the registered ones the approval recorded, never
-the caller's (``caller_values_refused``). A row somebody wrote into ``approvals`` approves nothing.
+the caller's (``caller_values_refused``). Once they are verified the image is run by its id, for
+every action: a name can be given to another image after that. A row somebody wrote into
+``approvals`` approves nothing.
 
 The state a proposal sits in between the grant and this call is ``approved`` (``stages.APPROVED``),
 visible with :func:`list_approved_awaiting_dispatch`.
@@ -391,15 +393,22 @@ def dispatch_approved(
                 decision=fa.HUMAN_APPROVAL, proposal_id=proposal_id,
                 failure="approval_missing",
             )
+        def revalidate() -> tuple[str, ...]:
+            reasons = _rederive(engagement_id=engagement_id, proposal=dict(row),
+                                approval=approval, policy=policy)
+            if not reasons:
+                # Verified, and from here on by its id: whatever the image's name is given to
+                # between this and the container's start, what runs is what was signed for.
+                run.sandbox = execution_parameters.sandbox_of_image(
+                    approval["snapshot"]["execution"]["image"], run.sandbox)
+            return reasons
+
         run.jit = fa._JitIssue(
             approval_id=approval_id,
             # The approval's own record is the ceiling for what is issued.
             constraints=approved_constraints(approval),
             expected_policy_version=row["decided_policy_version"],
-            revalidate=lambda: _rederive(
-                engagement_id=engagement_id, proposal=dict(row),
-                approval=approval, policy=policy,
-            ),
+            revalidate=revalidate,
         )
     # Any other stage: _drive reports it from the rows and runs nothing.
     return fa._drive(run, proposal_id)

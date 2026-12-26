@@ -6,9 +6,10 @@
   database, the registration (``approval_registration``) and the committed files it names. Printable
   ASCII and ``\\n`` only; whatever a model wrote is one JSON string on one line, after a heading
   that says so, and every such field is there, ``none`` when there is nothing;
-* **making it again** (:func:`verify_document`, :func:`verify_for_proposal`): the text a person
-  signed is never interpreted. It has to be, byte for byte, the committed request with its decision
-  lines filled in, and the present state has to give the same text again;
+* **making it again** (:func:`verify_document`, :func:`verify_for_proposal`,
+  :func:`verify_denial`): the text a person signed is never interpreted. It has to be, byte for
+  byte, the committed request with its decision lines filled in, and the present state has to give
+  the same text again;
 * **checking the signature** (:func:`verify_signature`): ``ssh-keygen -Y verify``, by an absolute
   path, without a shell, with an empty environment, against the one committed file of signers.
 
@@ -87,6 +88,7 @@ NOTHING_WAITS = "nothing_waits"
 PROPOSAL_NOT_FOUND = "proposal_not_found"
 PROPOSAL_NOT_IN_DOCUMENT = "proposal_not_in_document"
 NOT_APPROVED_IN_DOCUMENT = "decision_is_not_approve"
+NOT_DENIED_IN_DOCUMENT = "decision_is_not_deny"
 REASONS_DIFFER = "reasons_differ_from_content"
 OPINION_MISSING = "reviewer_opinion_missing"
 AUTHORIZATION_GONE = "authorization_gone"
@@ -100,6 +102,7 @@ REASONS = (
     DOCUMENT_FROM_LATER, DOCUMENT_ALREADY_USED, DOCUMENT_DIFFERS, NOT_COMMITTED,
     REQUEST_BEFORE_REGISTRATION,
     NOTHING_WAITS, PROPOSAL_NOT_FOUND, PROPOSAL_NOT_IN_DOCUMENT, NOT_APPROVED_IN_DOCUMENT,
+    NOT_DENIED_IN_DOCUMENT,
     REASONS_DIFFER, OPINION_MISSING, AUTHORIZATION_GONE, TARGET_NOT_CANONICALIZABLE,
     VALUE_NOT_PRINTABLE, EXECUTION_VALUES_MISSING, EXECUTION_VALUES_CHANGED,
     SOURCE_EVIDENCE_REFUSED,
@@ -340,7 +343,8 @@ def local_image_id(reference: str) -> str:
     return DockerSandbox().client().images.get(reference).id
 
 
-def _image(action: str, registration: ApprovalRegistration) -> str:
+def registered_image(action: str, registration: ApprovalRegistration) -> str:
+    """The registered id of the action's image, which is the one this machine has by its name."""
     registered = registration.images.get(action)
     if not isinstance(registered, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", registered):
         raise DocumentRefused(EXECUTION_VALUES_MISSING, f"no registered image for {action}")
@@ -358,7 +362,7 @@ def execution_values(row: Mapping[str, Any], registration: ApprovalRegistration)
     """The values the action runs with: the registration's, never the proposal's or a caller's. The
     document shows them, the approval keeps them, and the dispatch asks for them again."""
     action = row["action"]
-    values: dict[str, Any] = {"image": _image(action, registration)}
+    values: dict[str, Any] = {"image": registered_image(action, registration)}
 
     def needed(*names: str) -> None:
         for name in names:
@@ -713,6 +717,34 @@ def verify_for_proposal(conn: Connection, *, engagement_id: str, proposal_id: st
     the file, the decision ``APPROVE`` for it, and its block and the header made again. The others
     may have been decided meanwhile; none may have come."""
     return _for_proposal(conn, engagement_id, proposal_id, document, signature, approved=False)
+
+
+def committed_request_of(registration: ApprovalRegistration) -> tuple[str, datetime]:
+    """The committed request, after the registered commit, and the moment it is no longer good."""
+    request = _committed_request(registration)
+    written_at, _code = _own_words(request)
+    return request, written_at + timedelta(seconds=registration.valid_for_seconds)
+
+
+def verify_denial(conn: Connection, *, engagement_id: str, proposal_id: str, document: bytes,
+                  signature: bytes) -> Verified:
+    """The document as the denial of this one proposal: the same checks, and ``DENY`` for it."""
+    verified, registration, request, written_at = _signed(
+        conn, engagement_id, document, signature, begun=True)
+    if verified.decisions.get(proposal_id) != DENY:
+        raise DocumentRefused(NOT_DENIED_IN_DOCUMENT, proposal_id)
+    _check_block(conn, engagement_id=engagement_id, proposal_id=proposal_id, request=request,
+                 decisions=verified.decisions, registration=registration, written_at=written_at,
+                 code=verified.one_time_code)
+    return verified
+
+
+def verify_begun(conn: Connection, *, engagement_id: str, document: bytes,
+                 signature: bytes) -> Verified:
+    """The document some of whose decisions may have been carried out, and which was not finished:
+    signed, in time, the committed request's, and no other one's approvals are here. What each of
+    its proposals still is, is asked where it is dispatched (:func:`verify_approved`)."""
+    return _signed(conn, engagement_id, document, signature, begun=True)[0]
 
 
 def verify_approved(conn: Connection, *, engagement_id: str, proposal_id: str, document: bytes,

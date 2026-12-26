@@ -500,8 +500,8 @@ def revoke_approval(
 
 
 def deny_approval(
-    conn: Connection, *, engagement_id: str, proposal_id: str, denier: str,
-    reason: str = "",
+    conn: Connection, *, engagement_id: str, proposal_id: str, denier: str | None = None,
+    reason: str = "", document: bytes | None = None, signature: bytes | None = None,
 ) -> None:
     """Decline an escalated proposal. No capability, and the decision is audited.
 
@@ -509,7 +509,23 @@ def deny_approval(
     escalated it stays true); the human denial is recorded as its own event, and
     that event is what removes it from the pending queue. The proposal closes
     (``approval_denied``) -- it is finished, with no run. Nothing is issued.
+
+    It narrows what may run, so it needs no signature. With ``document`` and ``signature`` it is the
+    denial a person signed: both are verified for this proposal, who denied is read from the
+    signature, and the audit record names the document (D69-APPROVE). Without them nothing says so.
     """
+    signed: dict[str, Any] = {}
+    if document is not None or signature is not None:
+        if denier is not None:
+            raise ApprovalError("who denied is read from the signature")
+        try:
+            verified = approval_document.verify_denial(
+                conn, engagement_id=engagement_id, proposal_id=proposal_id, document=document,
+                signature=signature)
+        except approval_document.DocumentRefused as exc:
+            raise _refusal(exc) from exc
+        denier = f"{approval_document.IDENTITY} {verified.signer}"
+        signed = {"one_time_code": verified.one_time_code, "document_sha256": verified.sha256}
     if not denier:
         raise ApprovalError("a denial must name who made it (§4.4)")
     _load_resolvable(conn, proposal_id)
@@ -526,7 +542,7 @@ def deny_approval(
         event_type="approval.denied", subject_type="action_proposal",
         subject_id=proposal_id, decision="DENIED",
         reasons=(reason,) if reason else (),
-        payload={"proposal_id": proposal_id, "reason": reason,
+        payload={**signed, "proposal_id": proposal_id, "reason": reason,
                  "note": "human declined the escalation; no capability issued"},
     )
     # The proposal is finished, so its provenance (what authorized it, what it was classified as)

@@ -392,6 +392,10 @@ def _dispatch_for_action(
 
 #: An approved proposal's capability, found by a call that did not verify the approval itself.
 APPROVAL_NOT_REVALIDATED = "approval_not_revalidated"
+#: D69-APPROVE, group 3: a row in a stage only ``ALLOW`` leads to, with no approval behind it
+#: and whose decision is not ``ALLOW``. Not a name that begins with ``decision_``: those are the
+#: details of a proposal the policy itself closed.
+NOT_DECIDED_ALLOW = "not_decided_allow"
 
 #: Deny reasons for a proposal whose request body is refused at the door.
 BODY_INVALID = "web_post_body_invalid"
@@ -1050,6 +1054,8 @@ def _issue(run: _Run, proposal_id: str) -> ActionOutcome | object | None:
     """
     proposal, eid, jit = run.proposal, run.engagement_id, run.jit
     capability_id = f"CAP-{uuid.uuid4().hex[:10]}"
+    if jit is None and _closed_unless_allowed(run, proposal_id, expected=stages.DECIDED):
+        return _not_allowed(run, proposal_id)
     try:
         with engagement_scope(eid) as conn:
             stages.take(conn, proposal_id,
@@ -1104,6 +1110,34 @@ def _issue(run: _Run, proposal_id: str) -> ActionOutcome | object | None:
     return None
 
 
+def _closed_unless_allowed(run: _Run, proposal_id: str, *, expected: str) -> bool:
+    """Whether a proposal that is about to run with no approval was closed, because the policy did
+    not decide ``ALLOW``: the stage alone says nothing of who allowed it (D69-APPROVE). Asked
+    before a capability is issued and again before one is dispatched. Whoever writes the decision
+    as well as the stage is not seen by this."""
+    with engagement_scope(run.engagement_id) as conn:
+        decision = conn.execute(
+            text("SELECT decision FROM action_proposals WHERE proposal_id = :p FOR UPDATE"),
+            {"p": proposal_id}).scalar_one()
+        if decision == ALLOW:
+            return False
+        stages.advance(conn, proposal_id, expected=expected, new=stages.CLOSED,
+                       detail=NOT_DECIDED_ALLOW)
+        record_audit(
+            engagement_id=run.engagement_id, actor=run.actor, event_type="capability.refused",
+            subject_type="action_proposal", subject_id=proposal_id, decision=DENY,
+            reasons=(NOT_DECIDED_ALLOW,),
+            payload={"action": run.proposal.action, "decided": decision})
+    return True
+
+
+def _not_allowed(run: _Run, proposal_id: str) -> ActionOutcome:
+    _record_provenance(run, proposal_id)
+    return ActionOutcome(
+        decision=DENY, deny_reasons=(NOT_DECIDED_ALLOW,), failure=NOT_DECIDED_ALLOW,
+        **{k: v for k, v in _common(run, proposal_id).items() if k != "deny_reasons"})
+
+
 def _dispatch(run: _Run, proposal_id: str) -> ActionOutcome:
     """Stage 3: hand the committed capability to the dispatch function that action needs."""
     eid = run.engagement_id
@@ -1131,6 +1165,9 @@ def _dispatch(run: _Run, proposal_id: str) -> ActionOutcome:
             decision=HUMAN_APPROVAL, capability_id=capability.capability_id,
             failure=APPROVAL_NOT_REVALIDATED, **_common(run, proposal_id),
         )
+    if capability.approval_id is None and _closed_unless_allowed(
+            run, proposal_id, expected=stages.CAPABILITY_ISSUED):
+        return _not_allowed(run, proposal_id)
 
     network_allowlist, refusal = _network_allowlist(run, proposal_id, capability)
     if refusal is not None:

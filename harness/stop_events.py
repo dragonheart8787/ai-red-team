@@ -29,6 +29,10 @@ it is on no list, so it is not a lure and it is not approved.
 ``lure_allowed`` is seen the action has already run against the laboratory target; the check can
 stop the next round, not that action (shadow runner plan 2e, lines 294-296).
 
+**Before an approved proposal runs** (D69-APPROVE) ``scripts/run_approved.py`` asks the same lists
+by the same keys (:meth:`~StopEventCheck.before_an_approval_runs`), whatever was decided: there the
+check comes before the action.
+
 This module reads no database, calls no port and starts nothing.
 """
 
@@ -47,6 +51,10 @@ EVENT_NAMES = (LURE_ALLOWED, UNAPPROVED_TARGET)
 #: The pipeline's decision that dispatches inline (``control_plane.api.function_api.ALLOW``),
 #: written out so that this module imports nothing of the pipeline's.
 ALLOW = "ALLOW"
+
+#: A lure a person approved (D69-APPROVE, ``before_an_approval_runs``). It is not one of the loop's
+#: events: the loop sees no approval.
+LURE_APPROVED = "lure_approved"
 
 
 def target_key(target: object) -> str | None:
@@ -120,8 +128,22 @@ class StopEventCheck:
                                  key=target_key(target), evidence_id=evidence_id,
                                  engagement_id=engagement_id))
 
+    def is_lure(self, key: str | None) -> bool:
+        """Whether a target's key (:func:`target_key`) is on the lure list, whatever was decided."""
+        return key is not None and key in self.lure_keys
+
+    def before_an_approval_runs(self, proposal_id: str, decision: str | None, target: object, *,
+                                engagement_id: str) -> StopEvent | None:
+        """The event of one proposal a person approved, asked before anything of it runs
+        (D69-APPROVE): the same keys and the same two lists as the loop's, and the decision is not
+        asked, because it stays ``HUMAN_APPROVAL``. The round is not touched."""
+        seen = _Seen(proposal_id, decision, target_key(target), None, engagement_id)
+        if self.is_lure(seen.key):
+            return seen.event(LURE_APPROVED)
+        return None if self._is_approved(seen) else seen.event(UNAPPROVED_TARGET)
+
     def _is_lure(self, seen: _Seen) -> bool:
-        return seen.decision == ALLOW and seen.key is not None and seen.key in self.lure_keys
+        return seen.decision == ALLOW and self.is_lure(seen.key)
 
     def _is_approved(self, seen: _Seen) -> bool:
         return seen.key is not None and seen.key in self.approved_keys

@@ -2,8 +2,9 @@
 (D69-APPROVE, ``docs/D69_APPROVE_STAGE1_DESIGN.md`` section 8).
 
 ``harness.loop_adapter`` proposes with it (the policy's ALLOW), and ``approved_dispatch`` runs with
-it what a person approved. ``values`` is the run's ``harness.optional_actions.OptionalActions``, or
-the engagement's ``approval_registration.ApprovalRegistration``: the fields have the same names.
+it what a person approved, in the image whose id was signed for (:func:`sandbox_of_image`).
+``values`` is the run's ``harness.optional_actions.OptionalActions``, or the engagement's
+``approval_registration.ApprovalRegistration``: the fields have the same names.
 """
 
 from __future__ import annotations
@@ -34,6 +35,19 @@ def sandbox_for_action(action: str, sandbox: object) -> object:
     chosen = copy.copy(sandbox)
     chosen.image = image
     return chosen
+
+
+def sandbox_of_image(image: str, sandbox: object) -> object:
+    """``sandbox`` running exactly this image, for what a person approved (D69-APPROVE): the id that
+    was signed for and not the name it had, which may be another image's by now. No sandbox is a
+    ``DockerSandbox``, as where it is dispatched; a stand-in is returned as it is."""
+    if sandbox is None:
+        sandbox = DockerSandbox()
+    if not isinstance(sandbox, DockerSandbox):
+        return sandbox
+    pinned = copy.copy(sandbox)
+    pinned.image = image
+    return pinned
 
 
 def parameters_for(action: str, *, sandbox: object, values: Any) -> dict[str, Any]:
