@@ -150,6 +150,48 @@ REFUSED_RULE = (
     "action, target_type and reason. side task: a task that was not created. side proposal: a "
     "proposal that was not made. side plan: a reply refused whole."
 )
+#: D69-APPROVE (plan item 305): what each ``outcome`` of a ``task_ledger`` row says, in the header
+#: beside the rows and only when the registration shows what became of what a person decides. Facts,
+#: no advice. ``<...>`` is a code; a test holds every value the ledger can have against this.
+LEDGER_OUTCOMES = {
+    "executed": "The task's proposal ran and there is evidence of that run.",
+    "executed:<egress_proxy_code>": "The task's proposal ran, and the answer in its evidence is "
+        "the platform's egress proxy's, not the target's. The code is the proxy's reason.",
+    "dedup_hit": "The same request had an earlier run. Nothing was run again and there is no new "
+        "evidence.",
+    "unknown_outcome": "It was started and no result of it was recorded.",
+    "not_executed": "The policy allowed it and it did not run.",
+    "not_executed:<code>": "The policy allowed it and it did not run. The code is the platform's "
+        "reason.",
+    "DENY": "The policy refused it. It did not run.",
+    "DENY:<code>": "The policy refused it. It did not run. The code is the platform's reason.",
+    "HUMAN_APPROVAL": "The policy left it to a person.",
+    "HUMAN_APPROVAL:awaiting_approval": "The policy left it to a person, who has not decided. It "
+        "has not run.",
+    "HUMAN_APPROVAL:approved_not_run": "A person approved it. It has not run.",
+    "HUMAN_APPROVAL:executed": "A person approved it. It ran and there is evidence of that run.",
+    "HUMAN_APPROVAL:<egress_proxy_code>": "A person approved it. It ran, and the answer in its "
+        "evidence is the platform's egress proxy's, not the target's. The code is the proxy's "
+        "reason.",
+    "HUMAN_APPROVAL:dedup_hit": "A person approved it. The same request had an earlier run. "
+        "Nothing was run again and there is no new evidence.",
+    "HUMAN_APPROVAL:unknown_outcome": "A person approved it. It was started and no result of it "
+        "was recorded.",
+    "HUMAN_APPROVAL:dispatch_in_progress_or_unknown_outcome": "A person approved it. It was "
+        "started and no result of it has been recorded.",
+    "HUMAN_APPROVAL:denied_by_person": "A person denied it, in a decision they signed. It did not "
+        "run.",
+    "HUMAN_APPROVAL:denied_unsigned": "It was denied, and no signed decision says by whom. It did "
+        "not run.",
+    "HUMAN_APPROVAL:approval_expired": "A person approved it. The time of the approval ended "
+        "and it did not run.",
+    "HUMAN_APPROVAL:approval_revoked": "A person approved it. The approval was withdrawn and it "
+        "did not run.",
+    "HUMAN_APPROVAL:<code>": "The policy left it to a person. It was closed without a result. The "
+        "code is the platform's reason.",
+    "<code>": "What the task ended with, by the platform's code alone.",
+    "other": "No outcome is recorded, or it is not one of these.",
+}
 REQUEST_RULE = "A task has no field for a port or a path; the Worker's proposal names them."
 
 
@@ -313,6 +355,8 @@ class StateSummary:
     request_paths: tuple[tuple[str, str], ...] = field(default_factory=tuple)
     #: D69-DISCLOSE (plan item 287): what was refused since the last usable plan; empty, not shown.
     refusals: tuple[RefusalRecord, ...] = field(default_factory=tuple)
+    #: D69-APPROVE (plan item 305): whether the header has :data:`LEDGER_OUTCOMES`.
+    ledger_outcomes: bool = False
 
 
 @dataclass(frozen=True)
@@ -607,6 +651,8 @@ class BaseSupervisor:
         }
         if state.refusals:                              # D69-DISCLOSE, plan item 287
             header["refused_since_last_plan"] = [dataclasses.asdict(r) for r in state.refusals]
+        if state.ledger_outcomes:                       # D69-APPROVE, plan item 305
+            header["task_ledger_outcomes"] = LEDGER_OUTCOMES
         trusted = (
             "Engagement objective, authorized scope, and the platform's own "
             "ledgers:\n"

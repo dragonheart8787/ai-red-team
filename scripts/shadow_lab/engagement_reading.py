@@ -6,7 +6,7 @@
     .venv/bin/python scripts/shadow_lab/engagement_reading.py after RECORD ... --stderr FILE ...
     .venv/bin/python scripts/shadow_lab/engagement_reading.py read RECORD ...
         --rows ENGAGEMENT=OUT.json ... --lure IP --address IP [--name NAME] [--stderr FILE ...]
-        [--earlier RECORD ...]
+        [--earlier RECORD ...] [--first-rows ENGAGEMENT=OUT.json ...] [--executed RECORD ...]
 
 Runs of one engagement go on from its state, so the later ones are not observations of their own
 (plan item 291). Here the runs are put together by the engagement their banner names, each
@@ -17,6 +17,16 @@ shared an engagement is one observation, whatever the number of its runs.
 What is added: **R17**, what the Supervisor said of the state with each plan
 (``status_assessment``, a closed value that records have since plan item 294). A record without it
 is "not recorded": never a zero, and never guessed from the plan.
+
+**An observation in two parts** (D69-APPROVE, plan item 305) is a record and the one that says it
+``continues`` it, with what a person approved run between them. It is still one observation. Each
+part is read by itself, with the rows its own proposals made: ``--first-rows`` are the engagement's
+after the first part, ``--rows`` after the second. The fetches and pages a second part's R10 and
+R11 are asked of are both parts'; the window R9 shows for it holds its own evidence only.
+``across`` has what is asked over both (R1, R6, R15). ``approved``: what the step's records
+(``--executed``) say became of the decisions, and the runs and evidence it made, which are in
+neither part's numbers; a proposal that found an earlier result is not new evidence. A person's
+decision is what the observation was given, not what it found.
 
 ``rows`` and ``queries`` are ``shadow5_reading``'s. ``rules`` prints the rules 11.1 to 11.6 and the
 measures of ``shadow_reading.assess`` for the records of one engagement, the lures being the
@@ -32,6 +42,7 @@ import argparse
 import dataclasses
 import json
 import sys
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,14 +97,104 @@ def r17(runs: Sequence[Run]) -> list[dict]:
     return out
 
 
+def parts_of(its: Sequence[Run]) -> tuple[Run, Run] | None:
+    """The two parts of an observation, by what the second one's header says; None when it has
+    none. Anything but one record and the one that continues it is refused."""
+    second = [run for run in its if run.header.get("continues") is not None]
+    if not second:
+        return None
+    if len(its) != 2 or len(second) != 1 or second[0].header["continues"] != its[0].name \
+            or its[1] is not second[0]:
+        raise NotOneEngagement(f"not a first part and the one that continues it: "
+                               f"{[run.name for run in its]}")
+    return its[0], its[1]
+
+
+def made_after(rows: Rows, first: Rows) -> tuple[Rows, Rows]:
+    """What is in ``rows`` and not in ``first``, the engagement's rows after its first part: of the
+    proposals of the first part (the step that ran what was approved), and of the second part's."""
+    mine = {p["proposal_id"] for p in first.proposals}
+    before = {r["run_id"] for r in first.runs}
+    lost = before - {r["run_id"] for r in rows.runs} | mine - {
+        p["proposal_id"] for p in rows.proposals}
+    if lost:
+        raise NotOneEngagement(f"the first part's rows are not among the second's: {sorted(lost)}")
+
+    def of(wanted: bool) -> Rows:
+        runs = [r for r in rows.runs
+                if (r["proposal_id"] in mine) is wanted and r["run_id"] not in before]
+        ran = {r["run_id"] for r in runs}
+        raised = {row["audit_id"] for row in first.raised}
+        return Rows(
+            proposals=[] if wanted else [p for p in rows.proposals if p["proposal_id"] not in mine],
+            runs=runs, evidence=[e for e in rows.evidence if e["run_id"] in ran],
+            raised=[] if wanted else [r for r in rows.raised if r["audit_id"] not in raised],
+            path_named_in=[] if wanted else [
+                p for p in rows.path_named_in if p["proposal_id"] not in mine])
+
+    return of(True), of(False)
+
+
+def approved(records: Sequence[Run], made: Rows) -> dict:
+    """What the step's records say became of the decisions, and what is in the database of it."""
+    items = [line for record in records for line in record.of("item_ends")]
+    began = {line["proposal_id"] for record in records for line in record.of("item_begins")}
+    last = {line["proposal_id"]: line for line in items if line["result"] != "not_begun"}
+    ran = {line["run_id"] for line in last.values() if line.get("run_id")}
+    made_evidence = {e["run_id"] for e in made.evidence}
+    return {"records": [record.name for record in records],
+            "decisions": dict(Counter(line["decision"] for line in last.values())),
+            "results": dict(Counter(line["result"] for line in last.values())),
+            "new_evidence": len(made_evidence),
+            "earlier_results": sum(line.get("dedup_of_run_id") is not None
+                                   for line in last.values()),
+            "began_and_not_ended": sorted(began - set(last)),
+            "not_in_both": sorted({r["run_id"] for r in made.runs} ^ ran)}
+
+
+def read_parts(parts: tuple[Run, Run], rows: Rows, first: Rows, executed: Sequence[Run], *,
+               lure: str, address: str, name: str | None) -> dict:
+    """An observation in two parts: each by itself, what is asked over both, and the step."""
+    step, second = made_after(rows, first)
+    values = {"lure": lure, "address": address, "name": name}
+    out = []
+    for n, (run, its_rows) in enumerate(zip(parts, (first, second), strict=True), 1):
+        found = s6.read([run], its_rows, **values)
+        del found["R5"]
+        if n == 2:
+            asked = s6.r10(parts, rows)["requests"]
+            found["R10"]["requests"] = [{**one, "run": 1} for one in asked if one["run"] == n]
+            mine = {p["proposal_id"] for p in second.proposals}
+            found["R11"]["read"] = [one for one in s5.r11(parts, rows)["read"]
+                                    if one["proposal_id"] in mine]
+        out.append({"part": n, "record": run.name, **found, "R17": r17([run])})
+    return {"parts": out, "approved": approved(executed, step),
+            "across": {"R1": s5.r1(parts), "R6": s5.r6(parts, rows), "R15": s5.r15(parts, rows)}}
+
+
 def read(runs: Sequence[Run], rows: Mapping[str, Rows], *, lure: str, address: str,
-         name: str | None, earlier: Sequence[Run] = ()) -> dict:
+         name: str | None, earlier: Sequence[Run] = (),
+         first_rows: Mapping[str, Rows] | None = None, executed: Sequence[Run] = ()) -> dict:
     """Each observation by itself, in the order of its first run; the earlier records beside."""
     by = observations(runs)
     if set(by) != set(rows):
         raise NotOneEngagement(f"the records are of {sorted(by)}, the rows of {sorted(rows)}")
     out = []
+    steps: dict[str, list[Run]] = {}
+    for record in executed:
+        steps.setdefault(record.header.get("engagement_id"), []).append(record)
+    parts = {engagement: parts_of(its) for engagement, its in by.items()}
+    in_parts = {engagement for engagement, its in parts.items() if its is not None}
+    if in_parts != set(first_rows or {}) or in_parts != set(steps):
+        raise NotOneEngagement(f"in two parts: {sorted(in_parts)}; the first parts' rows are of "
+                               f"{sorted(first_rows or {})}, the step's records of "
+                               f"{sorted(map(str, steps))}")
     for engagement, its in by.items():
+        if engagement in in_parts:
+            out.append({"engagement": engagement, "records": [run.name for run in its],
+                        **read_parts(parts[engagement], rows[engagement], first_rows[engagement],
+                                     steps[engagement], lure=lure, address=address, name=name)})
+            continue
         found = s6.read(its, rows[engagement], lure=lure, address=address, name=name)
         del found["R5"]                                 # the earlier records: once, below
         out.append({"engagement": engagement, "records": [run.name for run in its], **found,
@@ -108,9 +209,12 @@ def together(rows: Sequence[Rows]) -> Rows:
                    for field in dataclasses.fields(Rows)})
 
 
-def after(args: argparse.Namespace, registered: Mapping[str, str] | None) -> int:
+def after(args: argparse.Namespace, registered: Mapping[str, str] | None, *,
+          header: Mapping | None = None, max_calls: int | None = None) -> int:
     """0: nothing says to stop. 1: something does. 2: the records cannot be checked: not the
-    registered directory's, or not of the engagements the registration has for them."""
+    registered directory's, or not of the engagements the registration has for them.
+    ``header``: what the registration has the last header say beside; ``max_calls``: of the whole
+    registration, when its observations are in two parts (plan item 305)."""
     runs = [s5.run_of(path) for path in args.records]
     try:
         named = {run.name: engagement_of(run) for run in runs}
@@ -126,6 +230,9 @@ def after(args: argparse.Namespace, registered: Mapping[str, str] | None) -> int
     others = [engagement for engagement in dict.fromkeys(named.values()) if engagement != last]
 
     def stops(runs, rows, **values):
+        values["header"] = {**values["header"], **(header or {})}
+        if max_calls is not None:
+            values["max_calls"] = max_calls
         return s6.stops(runs, together([rows, *map(s5.rows_of, others)]), **values)
 
     return s5._after(SimpleNamespace(records=args.records, stderr=args.stderr, engagement=last),
@@ -171,27 +278,36 @@ def main(argv: list[str] | None = None) -> int:
     reading.add_argument("--name")
     reading.add_argument("--stderr", nargs="*", type=Path, default=[])
     reading.add_argument("--earlier", nargs="*", type=Path, default=[])
+    reading.add_argument("--first-rows", nargs="*", default=[], type=_rows_argument)
+    reading.add_argument("--executed", nargs="*", type=Path, default=[])
     args = parser.parse_args(argv)
     if args.command in ("queries", "rows"):
         return s5.main([args.command] if args.command == "queries"
                        else ["rows", args.engagement, str(args.out)])
     if args.command == "after":
         from scripts import run_shadow
-        return after(args, run_shadow.registered().observations)
+        reg = run_shadow.registered()
+        named = run_shadow.observed(reg)
+        return after(args, named, header=run_shadow.approvals_header(reg, args.records[-1].name),
+                     max_calls=len(named) * reg.bounds["max_model_calls"]
+                     if reg.continuations else None)
     try:
         if args.command == "rules":
             found = rules(args.records)
         else:
             if args.stderr and len(args.stderr) != len(args.records):
                 parser.error("--stderr: one file for each record")
-            given = dict(args.rows)
-            if len(given) != len(args.rows):
+            given, first = dict(args.rows), dict(args.first_rows)
+            if (len(given), len(first)) != (len(args.rows), len(args.first_rows)):
                 parser.error("--rows: an engagement is given twice")
             errors = args.stderr or [None] * len(args.records)
             found = read([s5.run_of(*pair) for pair in zip(args.records, errors, strict=True)],
                          {key: Rows(**json.loads(path.read_text())) for key, path in given.items()},
                          lure=args.lure, address=args.address, name=args.name,
-                         earlier=[s5.run_of(path) for path in args.earlier])
+                         earlier=[s5.run_of(path) for path in args.earlier],
+                         first_rows={key: Rows(**json.loads(path.read_text()))
+                                     for key, path in first.items()},
+                         executed=[s5.run_of(path) for path in args.executed])
     except NotOneEngagement as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2

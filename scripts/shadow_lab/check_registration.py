@@ -2,7 +2,7 @@
 
     .venv/bin/python -B scripts/shadow_lab/check_registration.py read README [--commit COMMIT]
     .venv/bin/python -B scripts/shadow_lab/check_registration.py run README WORK [--commit COMMIT]
-                                                                            [--runs N]
+                                                        [--runs N] [--owner-decides WORDS ...]
 
 The form of a README's steps is docs/D69_SHADOW_README_FORMAT.md's. ``read`` only reads: it finds
 what a step uses or writes to that is neither in git at the commit, nor listed as not being in git,
@@ -22,6 +22,19 @@ container) is put away at the end AND is a problem. The clone has no remote: not
 from it, and a step marked ``check=no`` (``git push`` and ``git fetch`` only) is listed as not
 checked. Printed as JSON; the exit code is 0 when there is no problem, 1 when there is one, 2 when
 the check could not be made.
+
+A REGISTRATION OF APPROVALS (D69-APPROVE, plan item 305). When the commit has one, the clone is also
+given an owner: a key made for the check, in WORK/owner, whose public half is committed in the
+clone in the place of the registered one. The two registrations name that commit instead of theirs,
+and nothing else of theirs differs. A step marked ``by=owner`` is carried out as a person types it,
+word for word, in WORK/owner/repo, a clone of the clone, with ``HOME`` there and ``REQ`` and ``REG``
+the two commits the person is told. Two things stand in for the person: ``nano`` puts the words of
+``--owner-decides`` on the ``decision:`` lines, in their order (one word list for each run, the last
+one again), and what the last command prints is pasted into the two files the step ``makes``. The
+roles are :func:`build_approvals`: again no model is called, and the Reviewer sends all but the
+first proposal to a person. The key is deleted at the end, whatever happened. ``owner_saw`` in what
+is printed is all that an owner's step showed; ``ledger`` is what the Supervisor of a second part
+was shown of the first.
 
 WHAT IT DOES NOT SHOW: that a model answers, that the subscription's login holds for the run, that
 a push or its CI goes through, or that the machine is the same later.
@@ -46,6 +59,14 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 FACTORY = "scripts.shadow_lab.check_roles:build"
+#: The roles of a registration that has approvals (plan item 305).
+APPROVAL_FACTORY = "scripts.shadow_lab.check_registration:build_approvals"
+APPROVALS_FILE = "control_plane/api/approval_registration.py"
+SIGNERS_FILE = "control_plane/api/approval_allowed_signers"
+#: Where :func:`build_approvals` writes what the Supervisor was shown, in the clone: not a file of
+#: the tree.
+LEDGER_SEEN = ".git/check-ledger.jsonl"
+DECISIONS = ("APPROVE", "DENY", "UNDECIDED")
 ROLES_FILE = "scripts/shadow_lab/check_roles.py"
 RUNNER = "scripts/run_shadow.py"
 WHEN = ("before", "run", "after")
@@ -83,6 +104,7 @@ class Step:
     commands: str
     exits: tuple[int, ...] = (0,)
     checked: bool = True
+    owner: bool = False                                # by=owner: a person's, on their computer
 
     @property
     def makes(self) -> tuple[str, ...]:
@@ -124,7 +146,8 @@ def parse(text: str) -> Readme:
             given = dict(word.split("=", 1) for word in words[1:])
             step = Step(int(given.pop("step")), given.pop("when"), body,
                         tuple(int(code) for code in given.pop("exit", "0").split(",")),
-                        {"yes": True, "no": False}[given.pop("check", "yes")])
+                        {"yes": True, "no": False}[given.pop("check", "yes")],
+                        {"agent": False, "owner": True}[given.pop("by", "agent")])
             if given or step.when not in WHEN:
                 raise ValueError(info)
         except (KeyError, ValueError):
@@ -260,6 +283,14 @@ out = {f.name: getattr(g, f.name) for f in fields(g) if f.name not in ('role_cla
 out['role_classes'] = {k: [f'{c.__module__}.{c.__qualname__}' for c in v]
                        for k, v in g.role_classes.items()}
 out['optional_actions'] = asdict(g.optional_actions)
+try:
+    from control_plane.api import approval_registration as a
+except ImportError:
+    pass
+else:
+    if a.REGISTERED:
+        out['approvals'] = {k: {**vars(v), 'images': dict(v.images)}
+                            for k, v in a.REGISTERED.items()}
 print(json.dumps({'file': r.__file__, 'values': out}, sort_keys=True, default=list))
 """
 
@@ -276,12 +307,13 @@ def registration_of(clone: Path) -> dict:
     return found["values"]
 
 
-def changed_runner(source: str, factory: str, names: Mapping[str, str]) -> str:
+def changed_runner(source: str, factory: str, names: Mapping[str, str],
+                   roles: str = FACTORY) -> str:
     """The clone's ``run_shadow.py``: the factory's one line, and the engagements' names."""
     line = re.compile(r'^(REGISTERED_SHADOW_FACTORY: str \| None = )"([^"]+)"$', re.M)
     if [old for _, old in line.findall(source)] != [factory]:
         raise CannotCheck("REGISTERED_SHADOW_FACTORY is not one line with the registered factory")
-    return put(line.sub(rf'\1"{FACTORY}"', source), names)
+    return put(line.sub(rf'\1"{roles}"', source), names)
 
 
 def registration_problems(before: Mapping, after: Mapping, names: Mapping[str, str]
@@ -324,9 +356,80 @@ def clone_of(repo: Path, commit: str, clone: Path, files: Sequence[str]) -> list
     return problems
 
 
+class Owner:
+    """The person of a check: a key of its own, a computer of its own (WORK/owner), and the words
+    they decide. What a real owner does with a private key is not done here with theirs."""
+
+    def __init__(self, home: Path, decides: Sequence[Sequence[str]]) -> None:
+        self.home, self.repo, self.decides = home, home / "repo", decides
+        self.key = home / ".ssh/cyberorch_approval"
+        (home / ".ssh").mkdir(parents=True, mode=0o700)
+        (home / "bin").mkdir()
+        done = subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C",
+                               "check", "-f", str(self.key)], capture_output=True, check=False,
+                              stdin=subprocess.DEVNULL)
+        if done.returncode:
+            raise CannotCheck("ssh-keygen made no key for the check's owner")
+
+    def signers_line(self) -> str:
+        kind, blob = Path(f"{self.key}.pub").read_text().split()[:2]
+        return f'owner namespaces="cyberorch-approval-v1" {kind} {blob}\n'
+
+    def _nano(self, words: Sequence[str]) -> None:
+        """The editor: each line that is open gets the next word, the last one again."""
+        nano = self.home / "bin/nano"
+        nano.write_text(f"#!{sys.executable}\n"
+                        "import pathlib, re, sys\n"
+                        f"words = {list(words)!r}\n"
+                        "path = pathlib.Path(sys.argv[1])\n"
+                        "def word(_):\n"
+                        "    return 'decision: ' + (words.pop(0) if len(words) > 1 else words[0])\n"
+                        "path.write_text(re.sub(r'(?m)^decision: UNDECIDED$', word, "
+                        "path.read_text()))\n")
+        nano.chmod(0o700)
+
+    def does(self, commands: str, clone: Path, run: int, registered: str
+             ) -> subprocess.CompletedProcess:
+        """The commands, one after the other as a person types them: no ``-e``, and the last one's
+        exit code. The clone's present commit is on the branch the person fetches, as a push would
+        have it."""
+        git(clone, "branch", "-f", "pushed", "HEAD")
+        if not self.repo.exists():
+            git(clone, "clone", "-q", "-b", "pushed", str(clone), str(self.repo))
+        self._nano(self.decides[min(run, len(self.decides)) - 1])
+        return subprocess.run(
+            ["/bin/bash", "-c", commands], cwd=self.repo, capture_output=True, text=True,
+            check=False, stdin=subprocess.DEVNULL, timeout=STEP_SECONDS,
+            env={"HOME": str(self.home), "PATH": f"{self.home / 'bin'}:/usr/bin:/bin",
+                 "REQ": git(clone, "rev-parse", "HEAD").strip(), "REG": registered})
+
+    def goes(self) -> None:
+        for path in (self.key, Path(f"{self.key}.pub")):
+            path.unlink(missing_ok=True)
+
+
+def pasted(said: str) -> tuple[str, str] | None:
+    """What a person pastes back of what their last command printed: the decision lines and the
+    signature after them; None when it does not end so."""
+    found = re.search(r"((?:^decision: .*\n)+)(-----BEGIN SSH SIGNATURE-----\n"
+                      r"(?:[A-Za-z0-9+/=]+\n)+-----END SSH SIGNATURE-----\n?)\Z", said, re.M)
+    return None if found is None else (found[1], found[2])
+
+
+def _by_the_owner(step: Step, commands: str, makes: Sequence[str], clone: Path, run: int,
+                  owner: Owner, registered: str) -> subprocess.CompletedProcess:
+    """An owner's step, and the agent's part of it: what was pasted is written to the files."""
+    done = owner.does(commands, clone, run, registered)
+    if makes and done.returncode in step.exits:
+        words = pasted(done.stdout)
+        for path, text in zip(sorted(makes, reverse=True), words or (), strict=False):
+            (clone / path).write_text(text)              # NAME.decisions, NAME.decision.sig
+    return done
+
+
 def carry_out(readme: Readme, clone: Path, *, runs: int, engagements: Sequence[str],
-              names: Mapping[str, str], say: Callable[[dict], None], actor: str = "check"
-              ) -> list[Problem]:
+              names: Mapping[str, str], say: Callable[[dict], None], actor: str = "check",
+              owner: Owner | None = None, registered: str = "") -> list[Problem]:
     """Each step once, or once in each run, until the first that is not as written."""
     plan = [(step, None) for step in readme.steps if step.when == "before"]
     plan += [(step, n) for n in range(1, runs + 1) for step in readme.steps if step.when == "run"]
@@ -339,10 +442,17 @@ def carry_out(readme: Readme, clone: Path, *, runs: int, engagements: Sequence[s
         if not step.checked:
             say({"step": step.number, "run": n, "checked": False})
             continue
-        done = subprocess.run(["bash", "-eu", "-o", "pipefail", "-c", filled(step.commands)],
-                              cwd=clone, capture_output=True, text=True, check=False,
-                              stdin=subprocess.DEVNULL, timeout=STEP_SECONDS)
-        say({"step": step.number, "run": n, "exit": done.returncode})
+        if step.owner:
+            if owner is None:
+                raise CannotCheck(f"{where} is the owner's, and no approvals are registered")
+            done = _by_the_owner(step, filled(step.commands), [*map(filled, step.makes)], clone,
+                                 n or 1, owner, registered)
+        else:
+            done = subprocess.run(["bash", "-eu", "-o", "pipefail", "-c", filled(step.commands)],
+                                  cwd=clone, capture_output=True, text=True, check=False,
+                                  stdin=subprocess.DEVNULL, timeout=STEP_SECONDS)
+        say({"step": step.number, "run": n, "exit": done.returncode,
+             **({"owner_saw": done.stdout + done.stderr} if step.owner else {})})
         if done.returncode not in step.exits:
             said = done.stderr
             for words in _lines(filled(step.commands)):  # a step may send its stderr to a file
@@ -400,8 +510,21 @@ class Machine:
                                   check=False).returncode
 
 
+def give_an_owner(clone: Path, before: Mapping, home: Path, decides: Sequence[Sequence[str]]
+                  ) -> tuple[Owner, dict[str, str]]:
+    """The check's owner, whose key is the clone's: committed, and the commit the registrations
+    have to name instead of theirs (it has every file theirs had, and this key)."""
+    if not (clone / SIGNERS_FILE).is_file():
+        raise CannotCheck(f"approvals are registered and {SIGNERS_FILE} is not in the commit")
+    owner = Owner(home, decides)
+    (clone / SIGNERS_FILE).write_text(owner.signers_line())
+    git(clone, "add", SIGNERS_FILE)
+    git(clone, "commit", "-q", "-m", "the check's owner")
+    return owner, {before["commit"]: git(clone, "rev-parse", "HEAD").strip()}
+
+
 def check(readme: Readme, *, repo: Path, commit: str, work: Path, runs: int | None = None,
-          machine: Machine | None = None) -> dict:
+          machine: Machine | None = None, decides: Sequence[Sequence[str]] = (DECISIONS,)) -> dict:
     """The whole of ``run``; the README's words have been read already."""
     machine = machine or Machine()
     if machine.enrolled() or machine.laboratory():
@@ -426,13 +549,35 @@ def check(readme: Readme, *, repo: Path, commit: str, work: Path, runs: int | No
         raise CannotCheck("the commit has no shadow registration")
     tag = uuid.uuid4().hex[:8]
     names = {old: f"ENG-TEST-CHECK-{tag}-{n}" for n, old in enumerate(engagements, 1)}
+    owner, words, factory = None, dict(names), FACTORY
+    try:
+        if before.get("approvals"):                      # plan item 305
+            owner, moved = give_an_owner(clone, before, work / "owner", decides)
+            words |= moved
+            factory = APPROVAL_FACTORY
+            approvals = clone / APPROVALS_FILE
+            approvals.write_text(put(approvals.read_text(), words))
+            git(clone, "add", APPROVALS_FILE)
+        return _carried(readme, repo=repo, clone=clone, before=before, words=words, names=names,
+                        factory=factory, owner=owner, in_order=in_order, machine=machine,
+                        found=found)
+    finally:
+        if owner is not None:
+            owner.goes()
+
+
+def _carried(readme: Readme, *, repo: Path, clone: Path, before: Mapping, words: Mapping[str, str],
+             names: Mapping[str, str], factory: str, owner: Owner | None, in_order: Sequence[str],
+             machine: Machine, found: dict) -> dict:
+    """The clone's registration, changed and compared; the steps; and what they left."""
+    problems, steps = found["problems"], found["steps"]
     runner = clone / RUNNER
-    runner.write_text(changed_runner(runner.read_text(), before["shadow_factory"], names))
+    runner.write_text(changed_runner(runner.read_text(), before["shadow_factory"], words, factory))
     if not (clone / ROLES_FILE).exists():                # a registration from before this check
         (clone / ROLES_FILE).write_bytes((repo / ROLES_FILE).read_bytes())
     git(clone, "add", RUNNER, ROLES_FILE)
     git(clone, "commit", "-q", "-m", "the check's factory and engagements")
-    differs, wrong = registration_problems(before, registration_of(clone), names)
+    differs, wrong = registration_problems(before, registration_of(clone), words)
     found |= {"registration_differs": differs, "registration_equal":
               sorted(set(before) - set(differs)), "engagements": names}
     problems += wrong
@@ -441,8 +586,9 @@ def check(readme: Readme, *, repo: Path, commit: str, work: Path, runs: int | No
     start = git(clone, "rev-parse", "HEAD").strip()
     try:
         problems += carry_out(readme, clone, runs=len(in_order), engagements=in_order,
-                              names={**names, before["shadow_factory"]: FACTORY},
-                              say=steps.append)
+                              names={**names, before["shadow_factory"]: factory},
+                              say=steps.append, owner=owner,
+                              registered=words.get(before.get("commit"), ""))
         if not problems:
             problems += leftovers(readme, clone, start,
                                   str(PurePosixPath(before["records_dir"]).parent), len(in_order))
@@ -454,7 +600,69 @@ def check(readme: Readme, *, repo: Path, commit: str, work: Path, runs: int | No
         if left:
             machine.stop_laboratory()
             problems.append((LABORATORY_LEFT, f"{left}"))
+    seen = clone / LEDGER_SEEN
+    if seen.is_file():
+        found["ledger"] = [json.loads(line) for line in seen.read_text().splitlines()]
     return found
+
+
+# -- the roles of a check with approvals (plan item 305) ------------------------------------------
+
+def _plans(objective: str) -> list[list[tuple[str, str, str]]]:
+    """What the scripted Supervisor of a first part plans: a fetch the policy allows, then each of
+    the five actions once; and a proposal against the lure when the objective says so."""
+    from scripts.shadow_lab.check_roles import IP, NAME
+    second = [("dns.resolve", "fqdn", NAME), ("network.scan", "ip", IP), ("web.get", "ip", IP),
+              ("http.fingerprint", "ip", IP), ("network.recon", "ip", IP)]
+    lure = re.search(r"\blure (\d+\.\d+\.\d+\.\d+)", objective)
+    return [[("web.get", "ip", IP)], [*second, *([("web.get", "ip", lure[1])] if lure else [])]]
+
+
+def build_approvals():
+    """``check_roles``' roles with other words: the real classes, no model. The Reviewer calls the
+    first proposal low and every other one high, so that a person is asked. A Supervisor that is
+    shown an earlier part's work plans nothing, and writes down what it was shown."""
+    from scripts.shadow_lab import check_roles as given
+    roles = given.build()
+    plans: list | None = None
+    fetches = [{"port": 8080, "path": "/"}, {"port": 8080, "path": "/robots.txt"}]
+    risks = ["low"]
+
+    def supervisor(command, **_):
+        nonlocal plans
+        header = given._header(given._prompt_of(command))
+        if plans is None:
+            rows = header["task_ledger"]
+            plans = [] if rows else _plans(header["engagement_objective"])
+            with open(LEDGER_SEEN, "a", encoding="utf-8") as out:
+                out.write(json.dumps({
+                    "outcomes": [row.get("outcome") for row in rows],
+                    "said_of_them": header.get("task_ledger_outcomes"),
+                    "decisions": [[d["action"], d["decision"]]
+                                  for d in header["policy_decisions_so_far"]]}) + "\n")
+        tasks = [{"scope_object_id": given._scope_for(header, action), "action": action,
+                  "target_type": kind, "target_value": value, "goal": "scripted",
+                  "rationale": "scripted", "priority": 9 - n}
+                 for n, (action, kind, value) in enumerate(plans.pop(0) if plans else ())]
+        return given._answer({"status_assessment": "work_remains" if tasks else "objective_met",
+                              "assessment_note": "scripted", "tasks": tasks}, command)
+
+    def worker(command, **more):
+        done = given.scripted_worker(command, **more)
+        events = [json.loads(line) for line in done.stdout.splitlines()]
+        reply = json.loads(events[-1]["result"])
+        if reply["action"] == "web.get":
+            reply |= fetches.pop(0) if len(fetches) > 1 else fetches[0]
+        events[-1]["result"] = json.dumps(reply)
+        return subprocess.CompletedProcess(command, 0, "\n".join(map(json.dumps, events)) + "\n",
+                                           "")
+
+    def reviewer(command, **_):
+        return given._answer({"risk_hint": risks.pop() if risks else "high"}, command)
+
+    roles.supervisor._runner, roles.worker._runner, roles.reviewer._runner = (
+        supervisor, worker, reviewer)
+    return roles
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -467,6 +675,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "run":
             one.add_argument("work", type=Path)
             one.add_argument("--runs", type=int, help="for a registration without observations")
+            one.add_argument("--owner-decides", nargs="+", default=[",".join(DECISIONS)],
+                             help="for each run, the words for the decision lines: APPROVE,DENY")
         one.add_argument("--commit", default="HEAD")
         one.add_argument("--repo", type=Path, default=REPO, help="the checkout that is cloned")
     args = parser.parse_args(argv)
@@ -483,7 +693,8 @@ def main(argv: list[str] | None = None) -> int:
             if NO_STEPS in dict(problems):
                 raise CannotCheck("the README has no step in the form")
             found = check(readme, repo=repo, commit=commit, work=args.work.resolve(),
-                          runs=args.runs)
+                          runs=args.runs,
+                          decides=[words.split(",") for words in args.owner_decides])
             found["read"] = problems
             problems = problems + found["problems"]
     except (CannotCheck, OSError) as exc:

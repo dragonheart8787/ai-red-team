@@ -93,7 +93,7 @@ from harness.record_target import split_target
 from harness.registry_view import candidates_from_registry, exact_targets_from_registry
 from harness.round_snapshot import RoundSnapshot, build_state_summary, take_round_snapshot
 from harness.source_evidence import source_of
-from harness.task_ledger import ledger_of
+from harness.task_ledger import WITH_APPROVALS, ledger_of, ledger_with_approvals_of
 from harness.task_source import RunTaskLedger, plan_and_create_tasks
 
 #: The task states in which a task is still the loop's business: not yet finished.
@@ -142,7 +142,7 @@ class LoopAdapter:
         window_limit: int,
         live_task_limit: int = LIVE_TASK_LIMIT,
         actor: str = ACTOR,
-        task_ledger: bool = False,
+        task_ledger: bool | str = False,
         optional_actions: OptionalActions = OFF,
     ) -> None:
         if sandbox is None:
@@ -159,9 +159,10 @@ class LoopAdapter:
         self._window_limit = _positive_int("window_limit", window_limit)
         self._live_task_limit = _positive_int("live_task_limit", live_task_limit)
         self._actor = actor
-        if not isinstance(task_ledger, bool):
+        if not isinstance(task_ledger, bool) and task_ledger != WITH_APPROVALS:
             raise ValueError(f"task_ledger is a bool, not {task_ledger!r}")
-        self._task_ledger = task_ledger                 # D69-LEDGER, plan item 239
+        self._task_ledger = bool(task_ledger)           # D69-LEDGER, plan item 239
+        self._approvals = task_ledger == WITH_APPROVALS  # D69-APPROVE, plan item 305
         self._ledger = RunTaskLedger()
         found = problems(optional_actions)              # D69-TOOLS T1, plan item 269
         if found:
@@ -226,10 +227,13 @@ class LoopAdapter:
         state = build_state_summary(
             snap.round, engagement_id=engagement_id, objective=self._objective)
         if self._task_ledger:                           # D69-LEDGER, plan item 239
-            system_fields = ledger_of(engagement_id)
+            system_fields = (ledger_with_approvals_of if self._approvals else ledger_of)(
+                engagement_id)
             state = dataclasses.replace(state, tasks=system_fields.tasks,
                                         decisions=system_fields.decisions,
                                         request_paths=system_fields.request_paths)
+            if self._approvals:                         # D69-APPROVE, plan item 305
+                state = dataclasses.replace(state, ledger_outcomes=True)
         self._refusals.engagement_id = engagement_id
         began = len(self._refusals.facts())
         if self._optional.names:                        # D69-DISCLOSE, plan item 287

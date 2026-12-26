@@ -23,6 +23,7 @@ GRANT = "control_plane/api/approvals.py"
 DISPATCH = "control_plane/api/approved_dispatch.py"
 VALUES = "control_plane/api/execution_parameters.py"
 STOP = "harness/stop_events.py"
+SHADOW = "scripts/run_shadow.py"         # where item 306 put what item 304 asked in STEP
 
 N1, N2 = "test_N1_a_stage_is_no_decision", "test_N2_asked_again_by_its_key"
 N3 = "test_N3_what_the_policy_allowed_goes_on"
@@ -76,8 +77,8 @@ CATALOGUE = [
     one("RUN-11", "the decisions' directory is not among the records'", (I3, W2),
         "    where = {Path(reg.records_dir).as_posix(), Path(mine.request).parent.as_posix()}\n", "    where = {Path(reg.records_dir).as_posix()}\n"),
     one("RUN-12", "any enrolment that has the engagement will do", (F26,), "    if live != (engagement,):\n", "    if engagement not in live:\n"),
-    one("RUN-13", "the registered commits are not compared", (F26,), "    if mine.commit != reg.commit:\n", "    if False:\n"),
-    one("RUN-14", "the first part's record is not compared", (F26,), "    if mine.first_record not in {", "    if False and mine.first_record not in {"),
+    one("RUN-13", "the registered commits are not compared", (F26,), "        if one.commit != reg.commit:\n", "        if False:\n", path=SHADOW),
+    one("RUN-14", "the first part's record is not compared", (F26,), "        elif one.first_record != f\"", "        elif False and one.first_record != f\"", path=SHADOW),
     one("RUN-15", "the database is not compared with the committed rows", (F26,), "        _state(engagement, mine)", "        pass"),
     one("RUN-16", "the policy's version is not looked at", (F26,), "row[\"decided_policy_version\"] != now]", "False]"),
     one("RUN-17", "an action outside the five is run", (F7A,), "for row in rows if row[\"action\"] not in ACTIONS]", "for row in rows if False]"),

@@ -305,7 +305,7 @@ def _roles(spec: str):
 def _run(args: argparse.Namespace, lock: HarnessLock, register, roles=None,
          observer=None, stop_events=None, dry_run_factory: str | None = None,
          smoke_factory: str | None = None, shadow_factory: str | None = None,
-         expected_engagements=None, supervisor_task_ledger: bool = False,
+         expected_engagements=None, supervisor_task_ledger: bool | str = False,
          optional_actions: OptionalActions = OFF) -> int:
     # ``roles`` (plan item 137): the roles the shadow runner has already built from the approved
     # factory and checked, so that the instances checked are the instances that run. None: the
@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None, *, lock: HarnessLock | None = None,
          register=signal.signal, roles=None, observer=None, stop_events=None,
          dry_run_factory: str | None = None, smoke_factory: str | None = None,
          shadow_factory: str | None = None, expected_engagements=None,
-         supervisor_task_ledger: bool = False,
+         supervisor_task_ledger: bool | str = False,
          optional_actions: OptionalActions = OFF) -> int:
     args = build_parser().parse_args(argv)
     load_dotenv()

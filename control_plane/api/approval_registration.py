@@ -8,6 +8,7 @@ engagement that is not in it can have no decision document and no approval.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -38,3 +39,25 @@ class ApprovalRegistration:
 
 
 REGISTERED: Mapping[str, ApprovalRegistration] = MappingProxyType({})
+
+_REQUEST = ".request"
+
+
+def request_problem(request: str) -> str | None:
+    """Why a registered request's path is not one the other paths can be made of, or None."""
+    if not re.fullmatch(r"[^\s]+/[^/\s]+\.request", request):
+        return f"{request} is not a path of the form DIRECTORY/NAME.request"
+    return None
+
+
+def pasted_paths(registration: ApprovalRegistration) -> tuple[str, str]:
+    """The committed files of what the owner pasted back: the decision lines, the signature."""
+    stem = registration.request.removesuffix(_REQUEST)
+    return f"{stem}.decisions", f"{stem}.decision.sig"
+
+
+def execution_record(registration: ApprovalRegistration, number: int = 1) -> str:
+    """The record of ``scripts/run_approved.py``, beside the request: the first, or the
+    ``number``-th that goes on."""
+    stem = registration.request.removesuffix(_REQUEST)
+    return f"{stem}.approved{'' if number == 1 else f'-{number}'}.jsonl"

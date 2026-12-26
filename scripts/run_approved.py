@@ -50,7 +50,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import subprocess
 import sys
 from collections import Counter
@@ -67,6 +66,8 @@ from control_plane.api import approval_document as doc  # noqa: E402
 from control_plane.api.approval_registration import (  # noqa: E402
     LONGEST_SECONDS,
     ApprovalRegistration,
+    execution_record,
+    pasted_paths,
 )
 from control_plane.api.approvals import (  # noqa: E402
     ApprovalError,
@@ -110,7 +111,6 @@ CODE_FILES = ("scripts/run_approved.py", "control_plane/api/approval_registratio
               *shadow.CODE_FILES)
 
 LOCK_HELD = "lock_held"
-REGISTRATIONS_DIFFER = "registrations_differ"
 ENROLMENT_DIFFERS = "enrolment_not_this_engagement"
 STATE_DIFFERS = "state_differs"
 ACTION_NOT_EXECUTABLE = "action_not_executable"
@@ -118,7 +118,7 @@ STILL_IN_TIME = "still_in_time"
 NOTHING_TO_CONTINUE = "nothing_to_continue"
 REQUEST_EXISTS = "request_exists"
 #: Why this step refuses: these, ``run_shadow.REASONS`` and ``approval_document.REASONS``.
-REASONS = (LOCK_HELD, REGISTRATIONS_DIFFER, ENROLMENT_DIFFERS, STATE_DIFFERS,
+REASONS = (LOCK_HELD, ENROLMENT_DIFFERS, STATE_DIFFERS,
            ACTION_NOT_EXECUTABLE, STILL_IN_TIME, NOTHING_TO_CONTINUE, REQUEST_EXISTS,
            POLICY_CHANGED, *shadow.REASONS, *doc.REASONS)
 
@@ -139,18 +139,6 @@ class Refused(RuntimeError):
         self.problems = list(problems)
 
 
-def paths_of(registration: ApprovalRegistration) -> tuple[str, str]:
-    """The committed files of what the owner pasted back: the decision lines, the signature."""
-    stem = registration.request.removesuffix(".request")
-    return f"{stem}.decisions", f"{stem}.decision.sig"
-
-
-def record_name(registration: ApprovalRegistration, number: int = 1) -> str:
-    """The record of the step, beside the request: the first, or the ``number``-th that goes on."""
-    stem = registration.request.removesuffix(".request")
-    return f"{stem}.approved{'' if number == 1 else f'-{number}'}.jsonl"
-
-
 class ExecutionRecord(shadow.Record):
     """The step's record: ``run_shadow``'s lines and their writing, with a footer of its own."""
 
@@ -165,23 +153,6 @@ class ExecutionRecord(shadow.Record):
 
 
 # -- 2 and 3: what has to be so before the document is looked at ----------------------------------
-
-def _registration_problems(reg: shadow.Registration, mine: ApprovalRegistration, engagement: str
-                           ) -> list[tuple[str, str]]:
-    """The two registrations speak of the same first part. (That every value of theirs is the same
-    is ``run_shadow``'s to ask.)"""
-    named = {name for name, one in (reg.observations or {}).items() if one == engagement}
-    wrong = []
-    if mine.commit != reg.commit:
-        wrong.append("the registered commits differ")
-    if not reg.shadow or engagement not in (reg.engagements or ()):
-        wrong.append(f"{engagement} is not an engagement of a registered shadow")
-    if mine.first_record not in {f"{Path(reg.records_dir or '.').as_posix()}/{x}" for x in named}:
-        wrong.append(f"{mine.first_record} is not the registered record of {engagement}")
-    if not re.fullmatch(r"[^\s]+/[^/\s]+\.request", mine.request):
-        wrong.append(f"{mine.request} is not a path of the form DIRECTORY/NAME.request")
-    return [(REGISTRATIONS_DIFFER, why) for why in wrong]
-
 
 def _checkout(reg: shadow.Registration, mine: ApprovalRegistration, repo: Path, git: Callable
               ) -> shadow.Integrity:
@@ -221,7 +192,7 @@ def _state(engagement: str, mine: ApprovalRegistration) -> None:
 def _document(mine: ApprovalRegistration) -> tuple[bytes, bytes]:
     """The request with the owner's lines in it, and the signature, all as committed."""
     request, _until = doc.committed_request_of(mine)
-    decisions, signature = map(doc._committed, paths_of(mine))
+    decisions, signature = map(doc._committed, pasted_paths(mine))
     lines = doc._ascii(decisions).removesuffix("\n").split("\n")
     return doc.fill_in(request, lines).encode(), signature
 
@@ -316,8 +287,8 @@ def _approved_by(engagement: str, sha256: str) -> set[str]:
 def _earlier(mine: ApprovalRegistration, repo: Path) -> list[Path]:
     """The records this step has written for the observation, in order."""
     found = []
-    while (repo / record_name(mine, len(found) + 1)).exists():
-        found.append(repo / record_name(mine, len(found) + 1))
+    while (repo / execution_record(mine, len(found) + 1)).exists():
+        found.append(repo / execution_record(mine, len(found) + 1))
     return found
 
 
@@ -360,8 +331,7 @@ def _run(args: argparse.Namespace, *, reg: shadow.Registration, repo: Path, git:
          lock: HarnessLock, enrolled: Callable[[], Sequence[str]], sandbox: object) -> int:
     engagement = args.engagement
     mine = doc.registration_of(engagement)                                                  # 2
-    problems = shadow.registration_problems(reg, repo=repo) + _registration_problems(
-        reg, mine, engagement)
+    problems = shadow.registration_problems(reg, repo=repo)
     if problems:
         raise Refused(problems)
     checked = _checkout(reg, mine, repo, git)
@@ -397,7 +367,7 @@ def _run(args: argparse.Namespace, *, reg: shadow.Registration, repo: Path, git:
                  "signature_sha256": hashlib.sha256(signature).hexdigest(),
                  "verified_with": _tool()}
     events = _events(reg, engagement, rows) if rows else []                                 # 8
-    path = repo / record_name(mine, len(earlier) + 1)
+    path = repo / execution_record(mine, len(earlier) + 1)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         record = ExecutionRecord(path)

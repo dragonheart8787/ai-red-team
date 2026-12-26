@@ -162,6 +162,13 @@ from agents.llm.worker_base import (  # noqa: E402
     BaseWorker,
     proposal_schema,
 )
+from control_plane.api import approval_registration  # noqa: E402
+from control_plane.api.approval_document import ALLOWED_SIGNERS  # noqa: E402
+from control_plane.api.approval_registration import (  # noqa: E402
+    ApprovalRegistration,
+    execution_record,
+    request_problem,
+)
 from control_plane.plan_fit.failure_kind import FAILURE_KINDS  # noqa: E402
 from harness.action_allowlist import offered_actions  # noqa: E402
 from harness.banner_facts import digest  # noqa: E402
@@ -179,6 +186,7 @@ from harness.optional_actions import problems as optional_action_problems  # noq
 from harness.record_target import PathRefs, split_target  # noqa: E402
 from harness.result_summary import FAILURE_DEDUP_HIT, failure_token  # noqa: E402
 from harness.stop_events import StopEvent, StopEventCheck  # noqa: E402
+from harness.task_ledger import WITH_APPROVALS  # noqa: E402
 from scripts import run_harness  # noqa: E402
 
 # -- the registration ------------------------------------------------------------------------------
@@ -233,6 +241,12 @@ REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = None
 # exactly ``REGISTERED_ENGAGEMENTS``, none named twice; a record it does not name is refused; and
 # the one engagement of the run's record, not the whole list, is what has to be enrolled.
 REGISTERED_OBSERVATIONS: Mapping[str, str] | None = None
+# An observation in two parts (D69-APPROVE, plan item 305): the second part's record -> the first
+# part's, both file names. The engagement of a second part is its first part's and is written
+# nowhere else. It starts only when the same observation's execution record
+# (``scripts/run_approved.py``) is committed and says it was finished, also one that says nothing
+# was approved. ``REGISTERED_OBSERVATIONS`` names the first parts and stays one to one.
+REGISTERED_CONTINUATIONS: Mapping[str, str] = {}
 # D69-NC-11 (plan items 202-203): the CLI a shadow registration runs, a file of a reviewed version
 # installed inside the project (``tools/claude-cli/``, excluded from git), never the machine's
 # ``claude``: its path relative to the repository, and its sha256. A shadow registration needs
@@ -244,6 +258,11 @@ REGISTERED_CLI_SHA256: str | None = None
 # fields (harness.task_ledger). Off by default; the record's header says it either way, and only a
 # registration that says True hands ``supervisor_task_ledger=True`` to run_harness.main.
 REGISTERED_SUPERVISOR_TASK_LEDGER: bool = False
+# D69-APPROVE (plan item 305): whether that ledger also says what became of what was a person's to
+# decide, with what each outcome says (``supervisor_base.LEDGER_OUTCOMES``). Its own switch, off by
+# default; it needs the ledger. The three digests are the same either way: the text is in the
+# prompt's header, and the record's header has ``ledger_approvals`` when it is on.
+REGISTERED_LEDGER_APPROVALS: bool = False
 # D69-TOOLS T1 (plan item 269): the optional actions this registration turns on, by name
 # (``harness.action_allowlist.OPTIONAL_ACTIONS``), and the two values dns.resolve needs: its one
 # nameserver and the one /29 its container joins (``harness.optional_actions``). None is on when
@@ -327,6 +346,10 @@ RECORD_MODIFIED = "record_modified"
 #: holds nothing else (the acknowledgement check and the analysis read exactly those files).
 RECORD_NAME_NOT_ALLOWED = "record_name_not_allowed"
 RECORDS_DIR_UNEXPECTED_ENTRY = "records_dir_unexpected_entry"
+#: Plan item 305: what the approvals' registration says is not what this one says; and a second part
+#: whose observation has no finished execution record.
+REGISTRATIONS_DIFFER = "registrations_differ"
+EXECUTION_RECORD_MISSING = "execution_record_missing"
 REASONS = (
     NOT_REGISTERED, CLASS_MODULE_NOT_REGISTERED, GIT_UNAVAILABLE, TREE_NOT_CLEAN,
     REGISTERED_COMMIT_NOT_IN_HEAD, REGISTERED_FILE_MISSING, REGISTERED_FILE_DIFFERS,
@@ -336,7 +359,8 @@ REASONS = (
     LURE_LIST_UNREGISTERED, APPROVED_TARGETS_UNREGISTERED, RECORDS_DIR_UNREGISTERED,
     ACKS_DIR_UNREGISTERED, RECORD_OUTSIDE_REGISTERED_DIR, UNACKNOWLEDGED_RECORD,
     RECORDS_DIR_OUTSIDE_REPOSITORY, RECORDS_DIR_IGNORED, RECORD_REMOVED, RECORD_MODIFIED,
-    RECORD_NAME_NOT_ALLOWED, RECORDS_DIR_UNEXPECTED_ENTRY,
+    RECORD_NAME_NOT_ALLOWED, RECORDS_DIR_UNEXPECTED_ENTRY, REGISTRATIONS_DIFFER,
+    EXECUTION_RECORD_MISSING,
 )
 
 Problem = tuple[str, str]          # (code, explanation)
@@ -367,6 +391,8 @@ class Registration:
     supervisor_task_ledger: bool = False                    # D69-LEDGER, plan item 239
     optional_actions: OptionalActions = OFF                 # D69-TOOLS T1, plan item 269
     observations: Mapping[str, str] | None = None           # plan item 294
+    continuations: Mapping[str, str] = field(default_factory=dict)      # plan item 305
+    ledger_approvals: bool = False                          # plan item 305
 
 
 def registered() -> Registration:
@@ -383,7 +409,9 @@ def registered() -> Registration:
                             REGISTERED_OPTIONAL_ACTIONS, REGISTERED_DNS_SERVER,
                             REGISTERED_DNS_NETWORK_ALLOWLIST, REGISTERED_WEB_PORTS,
                             REGISTERED_WEB_TOOL_NETWORK, REGISTERED_WEB_TARGET_NETWORK),
-                        observations=REGISTERED_OBSERVATIONS)
+                        observations=REGISTERED_OBSERVATIONS,
+                        continuations=REGISTERED_CONTINUATIONS,
+                        ledger_approvals=REGISTERED_LEDGER_APPROVALS)
 
 
 def dry_run_factory_of(reg: Registration) -> str | None:
@@ -457,12 +485,114 @@ def observation_problems(reg: Registration) -> list[Problem]:
     return problems
 
 
+def continuation_problems(reg: Registration) -> list[Problem]:
+    """``REGISTERED_CONTINUATIONS`` and the ledger's second switch (plan item 305): each second part
+    has a first part that ``REGISTERED_OBSERVATIONS`` names, no two the same, and is none itself."""
+    problems: list[Problem] = []
+    if reg.ledger_approvals and not reg.supervisor_task_ledger:
+        problems.append((NOT_REGISTERED, "REGISTERED_LEDGER_APPROVALS is set and "
+                                         "REGISTERED_SUPERVISOR_TASK_LEDGER is not"))
+    first = reg.observations or {}
+    parts = dict(reg.continuations or {})
+    for what, names in (
+            ("names a first part REGISTERED_OBSERVATIONS does not have",
+             set(parts.values()) - set(first)),
+            ("names a first part as a second one", set(parts) & set(first)),
+            ("names a first part twice",
+             {one for one in parts.values() if list(parts.values()).count(one) > 1})):
+        if names:
+            problems.append((NOT_REGISTERED,
+                             f"REGISTERED_CONTINUATIONS {what}: {', '.join(sorted(names))}"))
+    return problems
+
+
+def approval_problems(reg: Registration, approvals: Mapping[str, ApprovalRegistration] | None = None
+                      ) -> list[Problem]:
+    """Whether ``approval_registration.REGISTERED`` says what this registration says (plan item
+    305): it cannot read these constants, so it repeats them. Nothing is asked when it is empty and
+    no observation has a second part."""
+    approvals = approval_registration.REGISTERED if approvals is None else approvals
+    first = {engagement: name for name, engagement in (reg.observations or {}).items()}
+    wrong = [f"{(reg.observations or {}).get(name)} has a second part and no registration of "
+             "approvals" for name in dict(reg.continuations or {}).values()
+             if (reg.observations or {}).get(name) not in approvals]
+    seen: dict[str, str] = {}
+    for engagement, one in approvals.items():
+        def differs(what: str, engagement=engagement) -> None:
+            wrong.append(f"{engagement}: {what}")
+        if one.commit != reg.commit:
+            differs(f"the registered commit is {one.commit}")
+        if engagement not in first or not reg.shadow:
+            differs("it is not the engagement of an observation of a registered shadow")
+        elif one.first_record != f"{Path(reg.records_dir or '.').as_posix()}/{first[engagement]}":
+            differs(f"its first record is {one.first_record}")
+        why = request_problem(one.request)
+        if why is not None:
+            differs(why)
+        elif Path(one.request).parent == Path(reg.records_dir or "."):
+            differs("its request is in the directory of the records")
+        for path in (one.request, one.state):
+            if path in seen:
+                differs(f"{path} is also {seen[path]}'s")
+            seen[path] = engagement
+        for name in ("dns_server", "dns_network_allowlist", "web_tool_network",
+                     "web_target_network"):
+            if getattr(one, name) != getattr(reg.optional_actions, name):
+                differs(f"{name} is {getattr(one, name)!r}")
+        missing = [action for action in reg.optional_actions.names if action not in one.images]
+        if len(missing) > 0:
+            differs(f"no image for {', '.join(missing)}")
+        if type(one.valid_for_seconds) is not int or not (
+                0 < one.valid_for_seconds <= approval_registration.LONGEST_SECONDS):
+            differs(f"it is good for {one.valid_for_seconds!r} seconds")
+    if approvals and ALLOWED_SIGNERS not in (reg.files or ()):
+        wrong.append(f"{ALLOWED_SIGNERS} is not a registered file")
+    return [(REGISTRATIONS_DIFFER, why) for why in wrong]
+
+
+def second_part_problems(reg: Registration, record_name: str, *, repo: Path, git: Callable
+                         ) -> list[Problem]:
+    """Whether the observation's execution record is committed and finished, for a second part;
+    nothing for any other record. The last one counts, when there are more (``--continue``)."""
+    if record_name not in (reg.continuations or {}):
+        return []
+    (engagement,) = engagements_of(reg, record_name)
+    mine = approval_registration.REGISTERED[engagement]
+    number, last = 1, None
+    while True:
+        name = execution_record(mine, number)
+        try:
+            done = git(repo, "show", f"HEAD:{name}")
+        except Exception as exc:  # noqa: BLE001 - not being able to ask is a refusal
+            return [(GIT_UNAVAILABLE, f"git could not be run ({type(exc).__name__}): show")]
+        if done.returncode != 0:
+            break
+        number, last = number + 1, (name, done.stdout)
+    if last is None:
+        return [(EXECUTION_RECORD_MISSING, f"{execution_record(mine)} is not committed: the "
+                                           "approved proposals come before the second part")]
+    lines = [_line(raw) or {} for raw in last[1].splitlines()] or [{}]
+    ended = lines[-1].get("line") == "footer" and lines[-1].get("exit_code") == EXIT_OK
+    if (not ended or lines[0].get("engagement_id") != engagement
+            or lines[0].get("registered_commit") != reg.commit):
+        return [(EXECUTION_RECORD_MISSING, f"{last[0]} is not the finished execution record of "
+                                           f"{engagement}")]
+    return []
+
+
 def engagements_of(reg: Registration, record_name: str) -> tuple[str, ...]:
-    """The engagements that have to be enrolled for the run of this record: the one it is
-    registered for, or every registered one when the registration has no observations."""
+    """The engagements that have to be enrolled for the run of this record: the one it, or its first
+    part, is registered for, or every registered one when the registration has no observations."""
     if reg.observations is None:
         return tuple(reg.engagements or ())
+    record_name = (reg.continuations or {}).get(record_name, record_name)
     return (reg.observations[record_name],)
+
+
+def observed(reg: Registration) -> dict[str, str]:
+    """Every record's engagement, the second parts' among them (plan item 305)."""
+    names = (*(reg.observations or {}), *(reg.continuations or {}))
+    return {name: engagements_of(reg, name)[0] for name in names}
 
 
 def shadow_cli(reg: Registration, repo: Path) -> Path | None:
@@ -508,8 +638,23 @@ def module_file(cls: type, repo: Path) -> str | None:
         return None
 
 
+#: The registered switches (plan item 305): each is ``True`` or ``False`` itself.
+SWITCHES = ("dry_run", "smoke", "shadow", "supervisor_task_ledger", "ledger_approvals")
+
+
+def switch_problems(reg: Registration) -> list[Problem]:
+    """Each switch that is not a bool: everything after this asks only whether it is true, and
+    ``"off"`` is. ``0``, ``""`` and None are refused too: what is meant is written."""
+    return [(NOT_REGISTERED, f"REGISTERED_{name.upper()} is a {type(getattr(reg, name)).__name__}, "
+                             "not True or False")
+            for name in SWITCHES if type(getattr(reg, name)) is not bool]
+
+
 def registration_problems(reg: Registration, *, repo: Path = REPO_ROOT,
                           records_root: Path | None = None) -> list[Problem]:
+    problems = switch_problems(reg)                 # plan item 305: before anything asks one
+    if problems:
+        return problems
     empty = [name for name, value in (
         ("REGISTERED_COMMIT", reg.commit), ("REGISTERED_FILES", reg.files),
         ("REGISTERED_DIGESTS", reg.digests), ("APPROVED_ROLE_CLASSES", reg.role_classes))
@@ -519,8 +664,10 @@ def registration_problems(reg: Registration, *, repo: Path = REPO_ROOT,
                   if not reg.role_classes.get(key)]
     if empty:
         return [(NOT_REGISTERED, f"{', '.join(empty)} empty: the shadow is not registered")]
-    problems: list[Problem] = shadow_problems(reg)              # D69-NC-9, plan item 196
+    problems = shadow_problems(reg)                             # D69-NC-9, plan item 196
     problems += observation_problems(reg)                       # plan item 294
+    problems += continuation_problems(reg)                      # plan item 305
+    problems += approval_problems(reg) if not problems else []
     problems += [(NOT_REGISTERED, f"REGISTERED_OPTIONAL_ACTIONS: {what}")    # plan item 269
                  for what in optional_action_problems(reg.optional_actions)]
     if reg.dry_run and not reg.dry_run_factory:                 # S8, plan item 164
@@ -1235,6 +1382,14 @@ def optional_header(optional: OptionalActions) -> dict:
     return header
 
 
+def approvals_header(reg: Registration, record_name: str) -> dict:
+    """What the header has only when it is so (plan item 305): the ledger's second switch, and the
+    first part's record of a second part."""
+    return {**({"ledger_approvals": True} if reg.ledger_approvals else {}),
+            **({"continues": reg.continuations[record_name]}
+               if record_name in (reg.continuations or {}) else {})}
+
+
 def refuse(problems: list[Problem]) -> int:
     for code, explanation in problems:
         print(f"refused: {code}: {explanation}", file=sys.stderr)
@@ -1358,8 +1513,12 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     if problems:
         return refuse(problems)
     if reg.observations is not None and record_path.name not in reg.observations:           # 7b
-        return refuse([(RECORD_NAME_NOT_ALLOWED,                             # plan item 294
-                         f"{record_path} is not a record REGISTERED_OBSERVATIONS names")])
+        if record_path.name not in (reg.continuations or {}):                # plan item 305
+            return refuse([(RECORD_NAME_NOT_ALLOWED,                         # plan item 294
+                             f"{record_path} is not a record REGISTERED_OBSERVATIONS names")])
+    problems = second_part_problems(reg, record_path.name, repo=repo, git=git)  # plan item 305
+    if problems:
+        return refuse(problems)
     try:
         record = Record(record_path)
     except FileExistsError:
@@ -1381,6 +1540,7 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
                 "digests": {role: computed[role] for role in ROLES},
                 "supervisor_warn_about_duplicates": computed["supervisor_warn_about_duplicates"],
                 "supervisor_task_ledger": bool(reg.supervisor_task_ledger),   # D69-LEDGER
+                **approvals_header(reg, record_path.name),            # plan item 305
                 **optional_header(reg.optional_actions),              # D69-TOOLS T1
                 "role_factory": args.role_factory,
                 "role_classes": {key: f"{type(getattr(roles, key)).__module__}."
@@ -1407,7 +1567,8 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
             handover["shadow_factory"] = shadow_factory
             handover["expected_engagements"] = engagements_of(reg, record_path.name)
         if reg.supervisor_task_ledger:                             # D69-LEDGER, plan item 239
-            handover["supervisor_task_ledger"] = True
+            handover["supervisor_task_ledger"] = (
+                WITH_APPROVALS if reg.ledger_approvals else True)      # plan item 305
         if reg.optional_actions.names:                             # D69-TOOLS T1, plan item 269
             handover["optional_actions"] = reg.optional_actions
         loop_code = run_harness.main(run_argv, lock=lock, register=register, roles=roles,

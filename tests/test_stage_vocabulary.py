@@ -250,6 +250,8 @@ FILE_REGISTRY = {
         "where there is a run to come and the stored target is no longer canonical (R46)",
     "scripts/mutations_r46.py":
         "quotes the lines of `approved_dispatch` it changes (R46); reads and writes no stage",
+    "scripts/mutations_approval_rounds.py":
+        "mutation text quoting `stages.` constants (D69-APPROVE, plan item 306)",
     "scripts/mutations_run_approved.py":
         "mutation text quoting `stages.` constants (D69-APPROVE, plan item 304)",
     "scripts/mutations_approval_signed.py":
