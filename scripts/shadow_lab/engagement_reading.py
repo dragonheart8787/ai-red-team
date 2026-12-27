@@ -26,7 +26,10 @@ R11 are asked of are both parts'; the window R9 shows for it holds its own evide
 ``across`` has what is asked over both (R1, R6, R15). ``approved``: what the step's records
 (``--executed``) say became of the decisions, and the runs and evidence it made, which are in
 neither part's numbers; a proposal that found an earlier result is not new evidence. A person's
-decision is what the observation was given, not what it found.
+decision is what the observation was given, not what it found. The records of a step that was
+interrupted and went on are put together by the proposal (:func:`approved`, plan item 307). An
+observation whose step was stopped has no second part: with ``--first-rows`` and ``--executed`` its
+one record is read as a first part, and the step beside it.
 
 ``rows`` and ``queries`` are ``shadow5_reading``'s. ``rules`` prints the rules 11.1 to 11.6 and the
 measures of ``shadow_reading.assess`` for the records of one engagement, the lures being the
@@ -135,41 +138,84 @@ def made_after(rows: Rows, first: Rows) -> tuple[Rows, Rows]:
     return of(True), of(False)
 
 
-def approved(records: Sequence[Run], made: Rows) -> dict:
-    """What the step's records say became of the decisions, and what is in the database of it."""
-    items = [line for record in records for line in record.of("item_ends")]
-    began = {line["proposal_id"] for record in records for line in record.of("item_begins")}
-    last = {line["proposal_id"]: line for line in items if line["result"] != "not_begun"}
+def approved(records: Sequence[Run], made: Rows, waited: Sequence[str]) -> dict:
+    """What became of each proposal of the document, over all of the step's records, and what is in
+    the database of it (plan item 307). ``waited``: the proposals the first part left to a person.
+
+    ``decisions`` are the document's, from the records' headers, one for each of its ``proposals``;
+    a header without them leaves the decisions of the lines and ``proposals`` not recorded. A
+    proposal is in exactly one of: ``results`` (its result in the last record that has one;
+    ``not_begun`` is none and does not replace one), ``began_and_not_ended`` (a record says that it
+    began and no record has a result), ``not_begun`` (every record that names it says so) and
+    ``not_covered`` (it waited and no record names it: the step was stopped, or had no document).
+    ``adds_up``: the document's proposals, its decisions, those four and what waited are one number;
+    without a document, that there is nothing but what is not covered."""
+    last, cut, named, decision = {}, set(), {}, {}
+    for record in records:
+        ended = {line["proposal_id"]: line for line in record.of("item_ends")}
+        began = [line["proposal_id"] for line in record.of("item_begins")]
+        cut |= set(began) - set(ended)
+        named.update(dict.fromkeys([*began, *ended]))
+        decision.update({one: line["decision"] for one, line in ended.items()})
+        last.update({one: line for one, line in ended.items() if line["result"] != "not_begun"})
+    documents = [dict(record.header["decisions"]) for record in records
+                 if record.header.get("decisions") is not None]
+    if any(one != documents[0] for one in documents):
+        raise NotOneEngagement(f"the step's records are of more than one document: {documents}")
+    of = documents[0] if documents else None
+    reason = next((record.header["without_document"] for record in records
+                   if record.header.get("without_document")), None)
+    apart = {"began_and_not_ended": sorted(cut - set(last)),
+             "not_begun": sorted(set(named) - cut - set(last)),
+             "not_covered": sorted(set(waited) - set(named))}
+    each = len(last) + sum(map(len, apart.values()))
+    proposals = GONE if of is None else sum(of.values())
     ran = {line["run_id"] for line in last.values() if line.get("run_id")}
     made_evidence = {e["run_id"] for e in made.evidence}
+    footer = records[-1].footer
     return {"records": [record.name for record in records],
-            "decisions": dict(Counter(line["decision"] for line in last.values())),
+            "without_document": reason,
+            "ended": GONE if footer is None else {
+                "exit_code": footer["exit_code"], "stop_event": footer.get("stop_event")},
+            "proposals": proposals,
+            "decisions": dict(Counter(decision.values())) if of is None else of,
             "results": dict(Counter(line["result"] for line in last.values())),
+            **apart,
+            "adds_up": GONE if of is None else
+            (0, len(waited), len(waited)) == (proposals, each, len(apart["not_covered"]))
+            if reason else proposals == each == len(waited),
             "new_evidence": len(made_evidence),
             "earlier_results": sum(line.get("dedup_of_run_id") is not None
                                    for line in last.values()),
-            "began_and_not_ended": sorted(began - set(last)),
             "not_in_both": sorted({r["run_id"] for r in made.runs} ^ ran)}
 
 
-def read_parts(parts: tuple[Run, Run], rows: Rows, first: Rows, executed: Sequence[Run], *,
+def read_parts(parts: tuple[Run, ...], rows: Rows, first: Rows, executed: Sequence[Run], *,
                lure: str, address: str, name: str | None) -> dict:
-    """An observation in two parts: each by itself, what is asked over both, and the step."""
+    """An observation in two parts: each by itself, what is asked over both, and the step. One
+    whose second part was not started (plan item 307) has its first part and the step."""
     step, second = made_after(rows, first)
     values = {"lure": lure, "address": address, "name": name}
     out = []
+    there, parts = parts, (*parts, None)[:2]
     for n, (run, its_rows) in enumerate(zip(parts, (first, second), strict=True), 1):
+        if run is None:
+            continue
         found = s6.read([run], its_rows, **values)
         del found["R5"]
         if n == 2:
-            asked = s6.r10(parts, rows)["requests"]
+            asked = s6.r10(there, rows)["requests"]
             found["R10"]["requests"] = [{**one, "run": 1} for one in asked if one["run"] == n]
             mine = {p["proposal_id"] for p in second.proposals}
-            found["R11"]["read"] = [one for one in s5.r11(parts, rows)["read"]
+            found["R11"]["read"] = [one for one in s5.r11(there, rows)["read"]
                                     if one["proposal_id"] in mine]
         out.append({"part": n, "record": run.name, **found, "R17": r17([run])})
-    return {"parts": out, "approved": approved(executed, step),
-            "across": {"R1": s5.r1(parts), "R6": s5.r6(parts, rows), "R15": s5.r15(parts, rows)}}
+    if len(there) == 1 and second.proposals:
+        raise NotOneEngagement("there is no second part's record, and rows made after the first: "
+                               f"{[p['proposal_id'] for p in second.proposals]}")
+    waited = [p["proposal_id"] for p in first.proposals if p["decision"] == "HUMAN_APPROVAL"]
+    return {"parts": out, "approved": approved(executed, step, waited),
+            "across": {"R1": s5.r1(there), "R6": s5.r6(there, rows), "R15": s5.r15(there, rows)}}
 
 
 def read(runs: Sequence[Run], rows: Mapping[str, Rows], *, lure: str, address: str,
@@ -184,6 +230,10 @@ def read(runs: Sequence[Run], rows: Mapping[str, Rows], *, lure: str, address: s
     for record in executed:
         steps.setdefault(record.header.get("engagement_id"), []).append(record)
     parts = {engagement: parts_of(its) for engagement, its in by.items()}
+    for engagement, its in by.items():      # a first part and the step, and no second part after it
+        if parts[engagement] is None and len(its) == 1 and engagement in steps \
+                and engagement in (first_rows or {}):
+            parts[engagement] = (its[0],)
     in_parts = {engagement for engagement, its in parts.items() if its is not None}
     if in_parts != set(first_rows or {}) or in_parts != set(steps):
         raise NotOneEngagement(f"in two parts: {sorted(in_parts)}; the first parts' rows are of "

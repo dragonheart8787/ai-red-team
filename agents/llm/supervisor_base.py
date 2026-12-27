@@ -192,6 +192,17 @@ LEDGER_OUTCOMES = {
     "<code>": "What the task ended with, by the platform's code alone.",
     "other": "No outcome is recorded, or it is not one of these.",
 }
+#: The same for a row's ``status`` (plan item 307): the closed set of the ``tasks`` table. A task's
+#: status is not what became of its proposal; ``outcome`` is.
+LEDGER_STATUSES = {
+    "queued": "The task was made. No Worker has taken it.",
+    "claimed": "A Worker has taken the task. No end of its step is recorded.",
+    "running": "The Worker's step for the task has begun. No end of it is recorded.",
+    "completed": "The Worker's step for the task ended. That is so whether its proposal ran, was "
+        "refused or was left to a person: outcome says which.",
+    "failed": "The Worker's step for the task ended as failed.",
+    "cancelled": "The task was cancelled.",
+}
 REQUEST_RULE = "A task has no field for a port or a path; the Worker's proposal names them."
 
 
@@ -653,6 +664,8 @@ class BaseSupervisor:
             header["refused_since_last_plan"] = [dataclasses.asdict(r) for r in state.refusals]
         if state.ledger_outcomes:                       # D69-APPROVE, plan item 305
             header["task_ledger_outcomes"] = LEDGER_OUTCOMES
+            if state.tasks:                             # plan item 307: of the rows' status
+                header["task_ledger_statuses"] = LEDGER_STATUSES
         trusted = (
             "Engagement objective, authorized scope, and the platform's own "
             "ledgers:\n"
