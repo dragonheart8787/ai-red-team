@@ -32,6 +32,7 @@ owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解
 | 〔修正 10〕 | 第三組 A：沒有核可的 capability 只發給政策決定為 `ALLOW` 的提案；核可後用登記的映像 id 執行；執行步驟的檔案、續做與「沒有文件」的紀錄 | 第 5、6、7、8、14、15 節 |
 | 〔修正 11〕 | 第三組 B：帳本多出的狀態值與說明文字的位置；兩份登記的一致檢查；第二段的啟動條件；兩段分開的判讀；README 的 owner 步驟 | 第 9、11、15 節 |
 | 〔修正 12〕 | 第三組 B 的偵測與審查：漏列的測試檔；登記的五個開關必須是真正的布林值；一處型別註解；清單外格子的規則 | 第 11、15 節 |
+| 〔修正 13〕 | 預演後的審查：執行紀錄以提案為單位合併；沒有第二段的觀察也能判讀；帳本 `status` 字詞的說明；中斷與硬停止的處理；R53 | 第 9、11、12、14 節 |
 
 ---
 
@@ -450,6 +451,7 @@ ssh-keygen -Y verify -f control_plane/api/approval_allowed_signers -I owner -n c
 
 - 開關是 `REGISTERED_LEDGER_APPROVALS`，要與 `REGISTERED_SUPERVISOR_TASK_LEDGER` 一起開。同一個任務有多個提案時，看最後一個已決定的。
 - 說明文字在 header 的 `task_ledger_outcomes`（`supervisor_base.LEDGER_OUTCOMES`），**只在開關開啟時出現**，不在 schema，也不在 system prompt，所以開啟時三個 digest 也不變。模型看得到的每個 `outcome` 值都恰好對應一則說明，有格子檢查。
+- 〔修正 13〕帳本列的 `status` 字詞也有說明，在 header 的 `task_ledger_statuses`（`supervisor_base.LEDGER_STATUSES`），只在開關開啟、且帳本有列時出現。`status` 是任務的狀態，不是提案的結果：等待人決定的任務也是 `completed`。
 
 - **`dedup_hit` 不當作 `executed`。** 執行紀錄寫 `dedup_hit` 與舊的 run 編號，判讀分開計數，不算新證據。同一份文件裡重複的提案，owner 簽之前就會看到 `same as another proposal here: yes`。
 - 人寫的理由不進 prompt，也不進決定文件。
@@ -488,6 +490,9 @@ REGISTERED_CONTINUATIONS = {"obs1b.jsonl": "obs1a.jsonl", …}      # 第二段�
 - `approval_registration.py` 內含登記 commit，所以它自己不可能列在登記檔裡（那個 commit 之前還沒有它的內容）。執行紀錄記下它的雜湊；owner 在第 12.2 節第 8 項讀它。
 - 第二段紀錄的 header 有 `continues`。判讀需要第一段結束時的資料列（`--first-rows`）與執行紀錄（`--executed`）：第一段、執行步驟、第二段各自計數，另有跨兩段的 R1、R6、R15。
 - 〔修正 12〕登記的五個開關（`REGISTERED_DRY_RUN`、`REGISTERED_SMOKE`、`REGISTERED_SHADOW`、`REGISTERED_SUPERVISOR_TASK_LEDGER`、`REGISTERED_LEDGER_APPROVALS`）必須是 `True` 或 `False` 本身。其他值（例如 `"off"`，它會被當成開啟）一律 `not_registered`，訊息寫明常數。這是 `registration_problems` 的第一項檢查，在「登記為空」與任何依開關分支的判斷之前；影子、執行步驟與分析都走同一個函式。
+- 〔修正 13〕判讀的 `approved` 以提案為單位合併同一份文件的所有執行紀錄：決定數等於文件的提案數；每個提案只在 `results`、`began_and_not_ended`（開始了而沒有結果）、`not_begun`（續做時沒有寫入核可）、`not_covered`（沒有任何紀錄提到）其中一處；`adds_up` 說明這些數目是否一致。後面紀錄的 `not_begun` 不蓋掉前面的結果。
+- 〔修正 13〕審查層的決定（owner 可否決）：第七次影子的登記開啟 `REGISTERED_LEDGER_APPROVALS`，常數的預設仍關。登記檔另加 `engagement_reading.py`、`check_registration.py`、`run_approved.py`、`approval_document.py`、`approvals.py`、`approved_dispatch.py`、`execution_parameters.py` 與 `approval_allowed_signers`。`approval_registration.py` 不能列入：登記檔是與登記的 commit 比對，而這個檔要寫入那個 commit 的 id，只能在它之後的 commit 才寫得出來。它的雜湊由執行紀錄（`code_sha256`）與審查對話對照。
+- 〔修正 13〕中斷後，已簽但沒有寫入的核可不補做，記為 `not_begun`。硬停止的觀察沒有第二段；給 `--first-rows` 與 `--executed` 時，仍以第一段加執行步驟判讀。中斷後續做所需的確認檔由執行者起草、審查層同意後才 commit，內容只陳述發生了什麼。
 - README 的步驟可以標 `by=owner`。檢查程式（`check_registration.py`）用臨時金鑰，在另一個 clone 裡逐字執行這些步驟，用完刪除金鑰。
 
 ---
@@ -509,7 +514,7 @@ cat ~/.ssh/cyberorch_approval.pub
 
 ### 12.2 登記之後、執行之前：獨立確認公鑰與驗證程式
 
-在自己的 clone 裡，`REG` 是審查過的登記 commit：
+在自己的 clone 裡，`REG` 是登記的 commit（`REGISTERED_COMMIT` 的值），`REQ` 是草稿的 commit〔修正 13〕：
 
 ```
 git fetch origin
@@ -520,10 +525,11 @@ git show $REG:scripts/run_approved.py | sha256sum                     # 4
 git show $REG:control_plane/api/approval_document.py | sha256sum      # 5
 git show $REG:control_plane/api/approvals.py | sha256sum              # 6
 git show $REG:control_plane/api/approved_dispatch.py | sha256sum      # 7
-git show $REG:control_plane/api/approval_registration.py              # 8 登記的內容
+git show $REQ:control_plane/api/approval_registration.py              # 8 登記的內容〔修正 13〕
 ```
 
 - 第 2 與第 3 的輸出必須完全相同。
+- 〔修正 13〕第 8 項原本寫 `$REG`。登記的內容要寫入 `$REG` 的 id，只能在它之後的 commit，所以在 `$REG` 看到的是空的登記。檢查程式沒有發現，因為它的替代 commit 是在登記之後才做的。
 - 第 4 到第 7 與審查層審過的雜湊比對。雜湊要從審查對話取得，不要從同一個 repo 的 README 抄，否則兩邊可能一起被改。
 - 這只證明 **repo 裡**的程式是審過的，不證明雲端**實際執行**的是它（第 14 節）。
 
@@ -596,6 +602,8 @@ grep '^decision: ' ~/obs1.decision; cat ~/obs1.decision.sig                 # 7 
 |---|---|---|
 | R51 | soak 在拋棄式 clone 內提交臨時公鑰與核可登記，走產品的正式驗證路徑，不替換常數。目前 soak 與 `scripts/s8a_effects.py` 的核可一律被拒 | 不得引用 soak 結果證明「核可後派送」可用 |
 | R52 | `web.post`、`web.render`、`ad.collect`、`code.*` 的簽章不涵蓋執行網路，文件標示 `NOT REGISTERED`。接觸真實目標之前，`grant_approval` 必須對沒有登記執行值的動作一律拒絕 | 執行步驟不接受這些動作（第 6 節） |
+| R53 〔修正 13〕 | egress proxy 的映像不在文件、也不在簽章範圍。接觸真實目標之前必須納入 | 影子的 README 登記它的映像 id，每次執行前核對，不符就停 |
+| 待辦 〔修正 13〕 | 登記值的型別沒有逐一檢查：`REGISTERED_FILES`、`REGISTERED_DIGESTS`、`REGISTERED_LURE_TARGETS`、三個 factory、`REGISTERED_BOUNDS` 的數值、`REGISTERED_ENGAGEMENTS` 為 list、`REGISTERED_CLI_PATH`、`REGISTERED_CLI_SHA256`、空的 `REGISTERED_CONTINUATIONS`、核可登記的 `state` 與 `images`，型別不對時沒有任何理由；`APPROVED_ROLE_CLASSES`、兩個目錄、`REGISTERED_OBSERVATIONS`、`REGISTERED_OPTIONAL_ACTIONS` 與核可登記的 `request` 則以例外結束 | 每次登記時逐項核對型別（`check_registration.py` 或人工），結果附在登記的回報 |
 | 已知缺口 | `control_plane/web/` 頁面的核可按鈕仍可按，按下後得到 409 | — |
 
 **待辦（未解決）：接觸真實目標之前，執行與驗證必須移到實作代理沒有 root 的機器。** 在那之前，這個設計只適用於 lab。
