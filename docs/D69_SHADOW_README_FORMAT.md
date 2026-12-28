@@ -54,7 +54,11 @@ the owner and are not place holders of this file. The files such a step `makes` 
 writes from the words the owner pastes back: the decision lines, and the signature.
 
 The check carries them out with a key it makes and deletes, in a clone of its clone, with the
-registered commit replaced in both registrations by one that has that key. `--owner-decides` gives
+registered commit replaced in both registrations by one that has that key. That commit is made on the
+registered commit, before the registration is, as the real commits are (plan item 310): at `$REG`
+nothing is registered yet, so `control_plane/api/approval_registration.py` is shown from `$REQ`. A
+file of `$REG` or `$REQ` in an owner's command that is not, byte for byte, the file that runs is
+`shown_is_another`, and the check ends there. `--owner-decides` gives
 the words, one list for each observation: `--owner-decides APPROVE,DENY,UNDECIDED`.
 
 ## The steps of a shadow with three observations

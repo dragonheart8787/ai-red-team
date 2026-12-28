@@ -33,6 +33,7 @@ owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解
 | 〔修正 11〕 | 第三組 B：帳本多出的狀態值與說明文字的位置；兩份登記的一致檢查；第二段的啟動條件；兩段分開的判讀；README 的 owner 步驟 | 第 9、11、15 節 |
 | 〔修正 12〕 | 第三組 B 的偵測與審查：漏列的測試檔；登記的五個開關必須是真正的布林值；一處型別註解；清單外格子的規則 | 第 11、15 節 |
 | 〔修正 13〕 | 預演後的審查：執行紀錄以提案為單位合併；沒有第二段的觀察也能判讀；帳本 `status` 字詞的說明；中斷與硬停止的處理；R53 | 第 9、11、12、14 節 |
+| 〔修正 14〕 | 登記前的準備：檢查程式按真實的 commit 順序走，並比對 owner 看到的檔案；測試永久隔離；README 的偏離表經演練補上指令；確認檔由哪個程式擋 | 第 11、12 節 |
 
 ---
 
@@ -493,6 +494,8 @@ REGISTERED_CONTINUATIONS = {"obs1b.jsonl": "obs1a.jsonl", …}      # 第二段�
 - 〔修正 13〕判讀的 `approved` 以提案為單位合併同一份文件的所有執行紀錄：決定數等於文件的提案數；每個提案只在 `results`、`began_and_not_ended`（開始了而沒有結果）、`not_begun`（續做時沒有寫入核可）、`not_covered`（沒有任何紀錄提到）其中一處；`adds_up` 說明這些數目是否一致。後面紀錄的 `not_begun` 不蓋掉前面的結果。
 - 〔修正 13〕審查層的決定（owner 可否決）：第七次影子的登記開啟 `REGISTERED_LEDGER_APPROVALS`，常數的預設仍關。登記檔另加 `engagement_reading.py`、`check_registration.py`、`run_approved.py`、`approval_document.py`、`approvals.py`、`approved_dispatch.py`、`execution_parameters.py` 與 `approval_allowed_signers`。`approval_registration.py` 不能列入：登記檔是與登記的 commit 比對，而這個檔要寫入那個 commit 的 id，只能在它之後的 commit 才寫得出來。它的雜湊由執行紀錄（`code_sha256`）與審查對話對照。
 - 〔修正 13〕中斷後，已簽但沒有寫入的核可不補做，記為 `not_begun`。硬停止的觀察沒有第二段；給 `--first-rows` 與 `--executed` 時，仍以第一段加執行步驟判讀。中斷後續做所需的確認檔由執行者起草、審查層同意後才 commit，內容只陳述發生了什麼。
+- 〔修正 14〕測試隔離是永久的，在登記之前就放入：`tests/conftest.py` 讓每個測試看到空的核可登記，測試各自交入自己的。要看程式自己的登記，測試得用名字要求 `approvals_as_registered`；清單鎖在 `tests/test_approval_isolation.py`。產品程式沒有任何參數或環境變數能讓它生效。
+- 〔修正 14〕執行步驟的紀錄需要確認檔時，`run_approved.py` 會擋；`run_shadow.py` 只查第一、二段紀錄的目錄，所以不會因此擋下**下一次觀察**（同一次觀察的第二段會因 `execution_record_missing` 而不啟動）。這一條目前靠 README 的規則，不靠程式。
 - README 的步驟可以標 `by=owner`。檢查程式（`check_registration.py`）用臨時金鑰，在另一個 clone 裡逐字執行這些步驟，用完刪除金鑰。
 
 ---
@@ -530,6 +533,7 @@ git show $REQ:control_plane/api/approval_registration.py              # 8 登記
 
 - 第 2 與第 3 的輸出必須完全相同。
 - 〔修正 13〕第 8 項原本寫 `$REG`。登記的內容要寫入 `$REG` 的 id，只能在它之後的 commit，所以在 `$REG` 看到的是空的登記。檢查程式沒有發現，因為它的替代 commit 是在登記之後才做的。
+- 〔修正 14〕檢查程式改成按真實的 commit 順序走：先在登記 commit 上放它的金鑰（那裡還沒有登記），再放上登記的內容。owner 的指令從 `$REG` 或 `$REQ` 讀的檔案，若與實際執行的檔案不是逐位元組相同，就是 `shown_is_another`，檢查停在那裡。舊的錯誤指令現在抓得到。
 - 第 4 到第 7 與審查層審過的雜湊比對。雜湊要從審查對話取得，不要從同一個 repo 的 README 抄，否則兩邊可能一起被改。
 - 這只證明 **repo 裡**的程式是審過的，不證明雲端**實際執行**的是它（第 14 節）。
 
