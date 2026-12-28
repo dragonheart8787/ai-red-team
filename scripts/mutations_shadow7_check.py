@@ -44,6 +44,7 @@ def one(ident, summary, targets, old, new, *, table=S7, path=SCRIPT, **extra):
                     edits=(Edit(path, old, new),), targets=targets, **extra)
 
 
+# None is anchored in a line a registration changes: a shadow's registration must not break it.
 CATALOGUE = [
     one("SH7-1", "the next run is not counted", (BUDGET, MAIN), "            if used + NEXT > LIMIT else []}\n", "            if used > LIMIT else []}\n"),
     one("SH7-2", "a run that would just fit is stopped", (BUDGET,), "            if used + NEXT > LIMIT else []}\n", "            if used + NEXT >= LIMIT else []}\n"),
@@ -89,8 +90,8 @@ CATALOGUE = [
     one("SH7-42", "a test that asks is isolated too", (I2,), "    if \"approvals_as_registered\" in request.fixturenames:\n", "    if False:\n", table=ISOLATION, path=CONFTEST),
     one("SH7-43", "the isolation can be asked for by the environment", (I4,), "    if \"approvals_as_registered\" in request.fixturenames:\n", "    if \"approvals_as_registered\" in request.fixturenames or os.environ.get(\"X\"):\n", table=ISOLATION, path=CONFTEST),
     one("SH7-44", "another cell asks for the program's own", (I3,), "def test_A10_nothing_waits(world):\n", "def test_A10_nothing_waits(world, approvals_as_registered):\n", table=ISOLATION, path="tests/test_approval_document.py"),
-    one("SH7-45", "a shadow registers approvals and the runner does not", (I5, I6), "REGISTERED: Mapping[str, ApprovalRegistration] = MappingProxyType({})\n", "REGISTERED: Mapping[str, ApprovalRegistration] = MappingProxyType({\"ENG-SHADOW-X\": ApprovalRegistration(\"c\", \"X/records/obs1a.jsonl\", \"X/rows/obs1a.json\", \"X/decisions/obs1.request\")})\n", table=ISOLATION, path="control_plane/api/approval_registration.py"),
-    one("SH7-46", "the ledger's switch is on by default", (I5,), "REGISTERED_LEDGER_APPROVALS: bool = False\n", "REGISTERED_LEDGER_APPROVALS: bool = True\n", table=ISOLATION, path=SHADOW),
+    one("SH7-45", "a shadow registers approvals and the runner does not", (I5, I6), "_REQUEST = \".request\"\n", "_REQUEST = \".request\"\nREGISTERED = MappingProxyType({\"ENG-SHADOW-X\": ApprovalRegistration(\"c\", \"X/records/obs1a.jsonl\", \"X/rows/obs1a.json\", \"X/decisions/obs1.request\")})\n", table=ISOLATION, path="control_plane/api/approval_registration.py"),
+    one("SH7-46", "the ledger's switch is on by default", (I5,), "SWITCHES = (\"dry_run\", \"smoke\", \"shadow\", \"supervisor_task_ledger\", \"ledger_approvals\")\n", "REGISTERED_LEDGER_APPROVALS = True\nSWITCHES = (\"dry_run\", \"smoke\", \"shadow\", \"supervisor_task_ledger\", \"ledger_approvals\")\n", table=ISOLATION, path=SHADOW),
     one("SH7-47", "the registrations' commits are not compared", (I7W,), "        if one.commit != reg.commit:\n", "        if False:\n", table=ISOLATION, path=SHADOW),
     one("SH7-48", "the program sets the registration", (I4,), "_REQUEST = \".request\"\n", "_REQUEST = \".request\"\n\n\ndef _given(module, value):\n    module.REGISTERED = value\n", table=ISOLATION, path="control_plane/api/approval_registration.py"),
 ]
