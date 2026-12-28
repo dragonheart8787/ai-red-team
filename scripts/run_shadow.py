@@ -85,6 +85,13 @@ Before anything reads the database the runner refuses, in this order (plan items
    acknowledgement is ``unacknowledged_record``, and the refusal names the record's file and
    sha256, never its content; and the record can be created;
 
+   7a'. **the approved steps' records** (plan item 312): the same for every record
+   ``scripts/run_approved.py`` wrote beside a request ``approval_registration.REGISTERED`` names,
+   whichever observation it is of. An approved step that stopped, or did not end, holds back every
+   later start, the next observation's among them, until its acknowledgement is committed. A
+   directory of requests that git ignores, or whose records a commit removed or changed, is refused
+   as the records directory is in 2a;
+
    7b. **the observation** (plan item 294): when ``REGISTERED_OBSERVATIONS`` is set, a record it
    does not name is ``record_name_not_allowed``, and it is asked before the record is created;
 
@@ -921,6 +928,20 @@ def acknowledgement_problems(*, records_dir: str, acks_dir: str, registered_comm
     return problems
 
 
+def step_record_problems(reg: Registration, *, repo: Path, git: Callable) -> list[Problem]:
+    """The same three questions of the directories the approved steps' records are in, which are not
+    the records directory (plan item 312); nothing when no approvals are registered."""
+    problems: list[Problem] = []
+    for directory in sorted({Path(one.request).parent.as_posix()
+                             for one in approval_registration.REGISTERED.values()}):
+        problems += records_dir_problems(repo=repo, records_dir=directory, git=git)
+        problems += record_history_problems(repo, directory, reg.commit, git)
+        problems += acknowledgement_problems(
+            records_dir=str(repo / directory), acks_dir=reg.acks_dir, registered_commit=reg.commit,
+            repo=repo, git=git)
+    return problems
+
+
 #: ``git show HEAD:<file>`` failed: the file is not committed (plan item 155: the only check that
 #: the acknowledgement is committed; a separate ``git ls-files`` check added nothing).
 _NOT_IN_HEAD = "not in HEAD"
@@ -1510,6 +1531,9 @@ def main(argv: list[str] | None = None, *, registration: Registration | None = N
     problems = acknowledgement_problems(                                                   # 7a
         records_dir=reg.records_dir, acks_dir=reg.acks_dir, registered_commit=reg.commit,
         repo=repo, git=git)
+    if problems:
+        return refuse(problems)
+    problems = step_record_problems(reg, repo=repo, git=git)               # 7a', plan item 312
     if problems:
         return refuse(problems)
     if reg.observations is not None and record_path.name not in reg.observations:           # 7b

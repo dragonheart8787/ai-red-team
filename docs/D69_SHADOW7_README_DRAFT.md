@@ -364,9 +364,9 @@ of a run is left. The proposals nobody decided stay as they are.
 
 Nothing here is decided on the way: what is not in this table is a stop. The commands are below the
 table, by their letter; `<N>`, `<engagement>` and `<actor>` are as in the steps. "Pushed" is step
-16. The first five rows were tried once
-in a rehearsal, with a temporary key and scripted roles, on 2026-12-28 (plan item 310); the others
-were not.
+16. The first six rows were tried
+in a rehearsal, with a temporary key and scripted roles, on 2026-12-28 (plan items 310 and 313); the
+others were not.
 
 | What happens | What is done |
 |---|---|
@@ -374,7 +374,8 @@ were not.
 | the owner has not answered in 24 hours | the same, after the time is over: steps 11 and 12 are not done, and the rest as in the row above. All of it is undecided. Before that D refuses (`still_in_time`) |
 | what was pasted does not verify: step 14 says `refused:` and ends with 10 | there is no record; nothing was approved or run. A at once: nothing waits for the owner with an enrolment. The last command of step 11 again, pasted again; no new request is made. If it does not verify again, the owner signs again, from the third command from the end. Then step 12 and on as written |
 | the approved step is interrupted (no footer) | A at once, then B, pushed; STOP. A confirmation file, `acks/<sha256 of the record>.md`, is drafted. It names the record and its sha256 and says only what happened. It is committed (C) only after the review layer has agreed to it, and pushed. Then step 13, E in the place of step 14, step 15, and on as written; the new record is `obs<N>.approved-2.jsonl`. An approval that was signed but not yet written when it stopped is NOT made up for: it is recorded as `not_begun` and does not run. If step 15 then says that something began and has no result, that is a stop |
-| the approved step ends with 15 (`lure_approved`, or an approved target that is not registered) | A at once, then B, pushed; STOP. Nothing of the document was run. THIS OBSERVATION HAS NO SECOND PART, and is recorded so. Nothing else starts before a confirmation file for the record is committed (C), as in the row above. THIS IS A RULE FOR THE PERSON OR AGENT WHO CARRIES THIS OUT: run_approved.py asks for the file, run_shadow.py refuses this observation's second part (`execution_record_missing`) but does not ask for it before the next observation |
+| the approved step ends with 15 (`lure_approved`, or an approved target that is not registered) | A at once, then B, pushed; STOP. Nothing of the document was run. THIS OBSERVATION HAS NO SECOND PART, and is recorded so. Nothing else starts before a confirmation file for the record is committed (C), as in the row above. Until then run_approved.py and run_shadow.py both refuse, for every observation (`unacknowledged_record`; plan item 313); after it run_shadow.py still refuses this observation's second part (`execution_record_missing`) |
+| a launch is refused (exit 10) | it made no record and called no model. A at once, then F; STOP. Its `.stderr` would otherwise be counted as a run's by step 6 of every later part. Whether the part is started again is the review layer's to say |
 | the approved step refuses with `state_differs`, or with any code that is not in this table | A at once; STOP |
 | the first part ends with 15 | steps 5 and 7; STOP. A record that ended so needs the review layer's confirmation before anything else starts; whether there is a request for it is the review layer's to say |
 | the budget says no before a second part | nothing has been enrolled yet; the observation has no second part, and no later run is started. The printed budget is kept with the records |
@@ -414,6 +415,14 @@ E, going on after an interruption:
 
 ```sh deviation=E
 .venv/bin/python -B scripts/run_approved.py run --engagement <engagement> --continue
+```
+
+F, what a refused launch printed is kept apart (`<part>` is a or b):
+
+```sh deviation=F
+mv ../shadow7-out/obs<N><part>.stderr docs/D69_SHADOW7_RECORDS/checks/obs<N><part>.refused-$(date -u +%Y%m%dT%H%M%SZ).txt
+git add docs/D69_SHADOW7_RECORDS
+git commit -q -m "D69 shadow 7, observation <N>, part <part>: a refused launch"
 ```
 
 ## Stops
