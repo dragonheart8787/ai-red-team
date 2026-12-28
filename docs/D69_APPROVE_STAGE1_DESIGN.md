@@ -34,6 +34,7 @@ owner 決定（2026-12-26）：核可者身分採丙；接受第 14 節沒有解
 | 〔修正 12〕 | 第三組 B 的偵測與審查：漏列的測試檔；登記的五個開關必須是真正的布林值；一處型別註解；清單外格子的規則 | 第 11、15 節 |
 | 〔修正 13〕 | 預演後的審查：執行紀錄以提案為單位合併；沒有第二段的觀察也能判讀；帳本 `status` 字詞的說明；中斷與硬停止的處理；R53 | 第 9、11、12、14 節 |
 | 〔修正 14〕 | 登記前的準備：檢查程式按真實的 commit 順序走，並比對 owner 看到的檔案；測試永久隔離；README 的偏離表經演練補上指令；確認檔由哪個程式擋 | 第 11、12 節 |
+| 〔修正 15〕 | 執行步驟停止或沒有結束時，`run_shadow.py` 也擋下後面所有觀察，直到確認檔 commit | 第 11 節 |
 
 ---
 
@@ -495,7 +496,8 @@ REGISTERED_CONTINUATIONS = {"obs1b.jsonl": "obs1a.jsonl", …}      # 第二段�
 - 〔修正 13〕審查層的決定（owner 可否決）：第七次影子的登記開啟 `REGISTERED_LEDGER_APPROVALS`，常數的預設仍關。登記檔另加 `engagement_reading.py`、`check_registration.py`、`run_approved.py`、`approval_document.py`、`approvals.py`、`approved_dispatch.py`、`execution_parameters.py` 與 `approval_allowed_signers`。`approval_registration.py` 不能列入：登記檔是與登記的 commit 比對，而這個檔要寫入那個 commit 的 id，只能在它之後的 commit 才寫得出來。它的雜湊由執行紀錄（`code_sha256`）與審查對話對照。
 - 〔修正 13〕中斷後，已簽但沒有寫入的核可不補做，記為 `not_begun`。硬停止的觀察沒有第二段；給 `--first-rows` 與 `--executed` 時，仍以第一段加執行步驟判讀。中斷後續做所需的確認檔由執行者起草、審查層同意後才 commit，內容只陳述發生了什麼。
 - 〔修正 14〕測試隔離是永久的，在登記之前就放入：`tests/conftest.py` 讓每個測試看到空的核可登記，測試各自交入自己的。要看程式自己的登記，測試得用名字要求 `approvals_as_registered`；清單鎖在 `tests/test_approval_isolation.py`。產品程式沒有任何參數或環境變數能讓它生效。
-- 〔修正 14〕執行步驟的紀錄需要確認檔時，`run_approved.py` 會擋；`run_shadow.py` 只查第一、二段紀錄的目錄，所以不會因此擋下**下一次觀察**（同一次觀察的第二段會因 `execution_record_missing` 而不啟動）。這一條目前靠 README 的規則，不靠程式。
+- 〔修正 14〕執行步驟的紀錄需要確認檔時，`run_approved.py` 會擋；`run_shadow.py` 只查第一、二段紀錄的目錄，所以不會因此擋下**下一次觀察**（同一次觀察的第二段會因 `execution_record_missing` 而不啟動）。這一條目前靠 README 的規則，不靠程式。（已由〔修正 15〕改掉。）
+- 〔修正 15〕owner 決定（2026-12-28，UTC）：登記前改掉上一條。`run_shadow.py` 啟動任何一段之前，也查每一份登記的 request 所在目錄：那裡的執行紀錄若需要確認檔而確認檔還沒 commit，就拒絕（`unacknowledged_record`），不論是哪一次觀察；目錄被 git 忽略、紀錄被刪除或改過，也照紀錄目錄的規則拒絕。確認檔 commit 之前，同一次觀察的第二段也先因這一條被拒；之後仍因 `execution_record_missing` 不啟動。沒有登記核可時什麼都不問。
 - README 的步驟可以標 `by=owner`。檢查程式（`check_registration.py`）用臨時金鑰，在另一個 clone 裡逐字執行這些步驟，用完刪除金鑰。
 
 ---
