@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import os
 import uuid
+from types import MappingProxyType
 
 import pytest
 from sqlalchemy import text
@@ -159,6 +160,31 @@ def _q1_class_record_is_off_unless_asked(request, monkeypatch):
     from control_plane.api import function_api
 
     monkeypatch.setattr(function_api, "_review_class", lambda goal_fit, action: None)
+
+
+#: What a test sees of ``approval_registration.REGISTERED`` (D69-APPROVE, plan item 309).
+NO_APPROVALS = MappingProxyType({})
+
+
+@pytest.fixture
+def approvals_as_registered():
+    """Ask for the program's own registration of approvals, as its file has it.
+
+    Without it a test sees an empty one (the autouse fixture below) and hands in its own: a shadow
+    that is registered must not decide what a test of the runner, the document or the ledger sees.
+    For the tests *about* the program's own registration and defaults, and for no other;
+    ``tests/test_approval_isolation.py`` has the closed list of them."""
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _no_approvals_are_registered(request, monkeypatch):
+    """Of this process and of one test at a time: the program has nothing that does it."""
+    if "approvals_as_registered" in request.fixturenames:
+        return
+    from control_plane.api import approval_registration
+
+    monkeypatch.setattr(approval_registration, "REGISTERED", NO_APPROVALS)
 
 
 @pytest.fixture

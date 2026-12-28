@@ -24,17 +24,19 @@ checked. Printed as JSON; the exit code is 0 when there is no problem, 1 when th
 the check could not be made.
 
 A REGISTRATION OF APPROVALS (D69-APPROVE, plan item 305). When the commit has one, the clone is also
-given an owner: a key made for the check, in WORK/owner, whose public half is committed in the
-clone in the place of the registered one. The two registrations name that commit instead of theirs,
-and nothing else of theirs differs. A step marked ``by=owner`` is carried out as a person types it,
-word for word, in WORK/owner/repo, a clone of the clone, with ``HOME`` there and ``REQ`` and ``REG``
-the two commits the person is told. Two things stand in for the person: ``nano`` puts the words of
-``--owner-decides`` on the ``decision:`` lines, in their order (one word list for each run, the last
-one again), and what the last command prints is pasted into the two files the step ``makes``. The
-roles are :func:`build_approvals`: again no model is called, and the Reviewer sends all but the
-first proposal to a person. The key is deleted at the end, whatever happened. ``owner_saw`` in what
-is printed is all that an owner's step showed; ``ledger`` is what the Supervisor of a second part
-was shown of the first.
+given an owner: a key made for the check, in WORK/owner, whose public half is committed in the clone
+in the place of the registered one: on the registered commit, before what was registered, as the
+real commits are (plan item 310). At that commit there is no registration yet, so a step that shows
+the owner a file of it that is not the one of the commit being checked is a problem. The two
+registrations name that commit instead of theirs, and nothing else of theirs differs. A step marked
+``by=owner`` is carried out as a person types it, word for word, in WORK/owner/repo, a clone of the
+clone, with ``HOME`` there and ``REQ`` and ``REG`` the two commits the person is told. Two things
+stand in for the person: ``nano`` puts the words of ``--owner-decides`` on the ``decision:`` lines,
+in their order (one word list for each run, the last one again), and what the last command prints is
+pasted into the two files the step ``makes``. The roles are :func:`build_approvals`: again no model
+is called, and the Reviewer sends all but the first proposal to a person. The key is deleted at the
+end, whatever happened. ``owner_saw`` in what is printed is all that an owner's step showed;
+``ledger`` is what the Supervisor of a second part was shown of the first.
 
 WHAT IT DOES NOT SHOW: that a model answers, that the subscription's login holds for the run, that
 a push or its CI goes through, or that the machine is the same later.
@@ -86,6 +88,7 @@ NOT_IN_GIT_ABSENT = "not_in_git_absent"
 REGISTRATION_DIFFERS = "registration_differs"
 STEP_FAILED = "step_failed"
 OUTPUT_NOT_MADE = "output_not_made"
+SHOWN_IS_ANOTHER = "shown_is_another"              # the owner is shown a file that is not what runs
 LEFT_UNCOMMITTED = "left_uncommitted"
 LEFT_ENROLLED = "left_enrolled"
 LABORATORY_LEFT = "laboratory_left"
@@ -416,6 +419,23 @@ def pasted(said: str) -> tuple[str, str] | None:
     return None if found is None else (found[1], found[2])
 
 
+#: A file of one of the two commits a person is told, as their commands name it.
+_OF_A_COMMIT = re.compile(r"\$\{?(REQ|REG)\}?:([^\s\"'|;)]+)")
+
+
+def shown_is_another(commands: str, clone: Path, registered: str) -> list[str]:
+    """What the owner's commands read of ``$REG`` or ``$REQ`` that is not, byte for byte, the file
+    of the clone's present commit: what they are shown is not what runs (plan item 310)."""
+    def at(commit: str, path: str) -> bytes | None:
+        done = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=clone, capture_output=True,
+                              check=False)
+        return None if done.returncode else done.stdout
+    commits = {"REG": registered, "REQ": "HEAD"}
+    named = dict.fromkeys(_OF_A_COMMIT.findall(commands))
+    return [f"${name}:{path}" for name, path in named
+            if (shown := at(commits[name], path)) is None or shown != at("HEAD", path)]
+
+
 def _by_the_owner(step: Step, commands: str, makes: Sequence[str], clone: Path, run: int,
                   owner: Owner, registered: str) -> subprocess.CompletedProcess:
     """An owner's step, and the agent's part of it: what was pasted is written to the files."""
@@ -447,6 +467,11 @@ def carry_out(readme: Readme, clone: Path, *, runs: int, engagements: Sequence[s
                 raise CannotCheck(f"{where} is the owner's, and no approvals are registered")
             done = _by_the_owner(step, filled(step.commands), [*map(filled, step.makes)], clone,
                                  n or 1, owner, registered)
+            another = shown_is_another(filled(step.commands), clone, registered)
+            if another:
+                say({"step": step.number, "run": n, "exit": done.returncode,
+                     "owner_saw": done.stdout + done.stderr})
+                return [(SHOWN_IS_ANOTHER, f"{where}: {', '.join(another)}")]
         else:
             done = subprocess.run(["bash", "-eu", "-o", "pipefail", "-c", filled(step.commands)],
                                   cwd=clone, capture_output=True, text=True, check=False,
@@ -512,15 +537,23 @@ class Machine:
 
 def give_an_owner(clone: Path, before: Mapping, home: Path, decides: Sequence[Sequence[str]]
                   ) -> tuple[Owner, dict[str, str]]:
-    """The check's owner, whose key is the clone's: committed, and the commit the registrations
-    have to name instead of theirs (it has every file theirs had, and this key)."""
-    if not (clone / SIGNERS_FILE).is_file():
-        raise CannotCheck(f"approvals are registered and {SIGNERS_FILE} is not in the commit")
+    """The check's owner, whose key is the clone's, and the commit the registrations have to name
+    instead of theirs. The commits are made in the order of the real ones: the key on the registered
+    commit, where nothing is registered yet, and on that the rest of the commit being checked."""
+    checked, registered = git(clone, "rev-parse", "HEAD").strip(), before["commit"]
+    if not git(clone, "ls-tree", "--name-only", registered, SIGNERS_FILE).strip():
+        raise CannotCheck(f"approvals are registered and {SIGNERS_FILE} is not in the registered "
+                          "commit")
     owner = Owner(home, decides)
+    git(clone, "checkout", "-q", "--detach", registered)
     (clone / SIGNERS_FILE).write_text(owner.signers_line())
     git(clone, "add", SIGNERS_FILE)
     git(clone, "commit", "-q", "-m", "the check's owner")
-    return owner, {before["commit"]: git(clone, "rev-parse", "HEAD").strip()}
+    moved = git(clone, "rev-parse", "HEAD").strip()
+    git(clone, "read-tree", "-u", "--reset", checked)
+    git(clone, "checkout", "-q", moved, "--", SIGNERS_FILE)
+    git(clone, "commit", "-q", "-m", "what was registered")
+    return owner, {registered: moved}
 
 
 def check(readme: Readme, *, repo: Path, commit: str, work: Path, runs: int | None = None,

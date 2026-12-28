@@ -472,7 +472,7 @@ def test_A10_only_a_registered_engagement_has_a_document(changed, world):
     _refused(world, "approval_not_registered", _made)
 
 
-def test_A10_the_registrations_of_the_program_name_no_test():
+def test_A10_the_registrations_of_the_program_name_no_test(approvals_as_registered):
     _new()
     from control_plane.api.approval_registration import LONGEST_SECONDS, REGISTERED
 
