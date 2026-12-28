@@ -296,8 +296,10 @@ def test_E1_the_script_makes_what_the_registration_says_and_enrols_nothing(db_av
                 ("network.scan", "network.recon", "web.get", "http.fingerprint", "dns.resolve"),
                 "ALLOW")}]
         assert eid not in residue.live_harness_enrollments()
-    if run_shadow.REGISTERED_ENGAGEMENTS:            # while the sixth shadow is registered
-        assert run_shadow.REGISTERED_ENGAGEMENTS == (setup_shadow6.ENGAGEMENT,)
+    if run_shadow.REGISTERED_ENGAGEMENTS:            # while the seventh shadow is registered
+        # the seventh laboratory shadow's registration (plan item 314); restored when it is emptied
+        assert run_shadow.REGISTERED_ENGAGEMENTS == (
+            "ENG-SHADOW-LAB-7-1", "ENG-SHADOW-LAB-7-2", "ENG-SHADOW-LAB-7-3")
         for script in (setup_shadow5, setup_shadow6):
             assert {(so[1], so[2]) for so in script.SCOPE} | {("ip", LURE)} == {
                 tuple(t["logical_identity"][key] for key in ("type", "value"))

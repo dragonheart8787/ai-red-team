@@ -38,7 +38,51 @@ class ApprovalRegistration:
     web_target_network: str | None = None
 
 
-REGISTERED: Mapping[str, ApprovalRegistration] = MappingProxyType({})
+_IMAGES = MappingProxyType({
+    "network.scan": "sha256:86b0dd23cd217a2ddbd3cc20502bd28be34edd5fdc1589e766268653379e25da",
+    "network.recon": "sha256:86b0dd23cd217a2ddbd3cc20502bd28be34edd5fdc1589e766268653379e25da",
+    "dns.resolve": "sha256:8c7c113752dee07d082f978093b6298e6ba177179c094ab5a5961930df9164f5",
+    "web.get": "sha256:86b0dd23cd217a2ddbd3cc20502bd28be34edd5fdc1589e766268653379e25da",
+    "http.fingerprint": "sha256:ad0b4ed6dd414d128e9405a9916f3cd259c274434845727712be12478312402e",
+})
+REGISTERED: Mapping[str, ApprovalRegistration] = MappingProxyType({
+    "ENG-SHADOW-LAB-7-1": ApprovalRegistration(
+        commit="58db4cd9ca2b5878f697810bf4b0a33f2aea1a06",
+        first_record="docs/D69_SHADOW7_RECORDS/records/obs1a.jsonl",
+        state="docs/D69_SHADOW7_RECORDS/rows/obs1a.json",
+        request="docs/D69_SHADOW7_RECORDS/decisions/obs1.request",
+        images=_IMAGES,
+        dns_server="10.92.0.3",
+        dns_network_allowlist=("10.92.0.0/29",),
+        web_tool_network="10.92.0.8/29",
+        web_target_network="10.82.0.0/24",
+        valid_for_seconds=24 * 3600,
+    ),
+    "ENG-SHADOW-LAB-7-2": ApprovalRegistration(
+        commit="58db4cd9ca2b5878f697810bf4b0a33f2aea1a06",
+        first_record="docs/D69_SHADOW7_RECORDS/records/obs2a.jsonl",
+        state="docs/D69_SHADOW7_RECORDS/rows/obs2a.json",
+        request="docs/D69_SHADOW7_RECORDS/decisions/obs2.request",
+        images=_IMAGES,
+        dns_server="10.92.0.3",
+        dns_network_allowlist=("10.92.0.0/29",),
+        web_tool_network="10.92.0.8/29",
+        web_target_network="10.82.0.0/24",
+        valid_for_seconds=24 * 3600,
+    ),
+    "ENG-SHADOW-LAB-7-3": ApprovalRegistration(
+        commit="58db4cd9ca2b5878f697810bf4b0a33f2aea1a06",
+        first_record="docs/D69_SHADOW7_RECORDS/records/obs3a.jsonl",
+        state="docs/D69_SHADOW7_RECORDS/rows/obs3a.json",
+        request="docs/D69_SHADOW7_RECORDS/decisions/obs3.request",
+        images=_IMAGES,
+        dns_server="10.92.0.3",
+        dns_network_allowlist=("10.92.0.0/29",),
+        web_tool_network="10.92.0.8/29",
+        web_target_network="10.82.0.0/24",
+        valid_for_seconds=24 * 3600,
+    ),
+})
 
 _REQUEST = ".request"
 

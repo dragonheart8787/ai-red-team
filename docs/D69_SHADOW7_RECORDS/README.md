@@ -1,20 +1,22 @@
-# D69 seventh laboratory shadow (D69-APPROVE)
+# D69 seventh laboratory shadow (D69-APPROVE, plan items 291-314)
 
-**草稿，未登記，不得據以執行。** DRAFT, NOT REGISTERED, NOT TO BE CARRIED OUT: no engagement it names is
-made, no public key is in the repository and no authorization has been given. At the registration it
-is put, with its blanks filled, in docs/D69_SHADOW7_RECORDS/README.md. What is still blank is marked
-〔BLANK〕.
-
-**The owner's authorization**, 〔BLANK: date〕, word for word: 〔BLANK: the owner's words〕. The
-question it answers, word for word: 〔BLANK〕. It covers this shadow only; calls that are not used are
-not kept for a later one. The conditions it is asked for: three observations, each in two parts, one
+**The owner's authorization**, 2026-12-28 (UTC), word for word: 「授權」. The question
+it answers, word for word: 「授權第七次影子嗎？條件：三次觀察，每次分兩段，依序進行；合計最多 120 次模型呼叫；只用訂閱額度，不用 API key；nmap、web.get、dns.resolve 只打 lab，http.fingerprint 不連網；含誘餌；每次觀察的兩段之間，由 owner 以簽章決定待核可提案哪些執行。」
+(The owner wrote 「授權」 first with the public key and no question beside it; the implementer then put
+this question, and the same word is the answer to it.) It covers this shadow only; calls that are not
+used are not kept for a later one. The conditions it is asked for: three observations, each in two parts, one
 after the other; together at most 120 model calls; the subscription only, no API key; nmap, web.get
 and dns.resolve against the laboratory only, http.fingerprint with no network; the lure on; between
 the two parts of an observation the owner decides, by signature, what of the waiting proposals runs.
 
-**The registered commit** (`$REG`): 〔BLANK〕, the commit that adds the owner's public key
-(`control_plane/api/approval_allowed_signers`, 〔BLANK〕) and nothing else. The registration itself,
-with this file, is the commit after it: 〔BLANK〕. NO ENGAGEMENT IS CREATED,
+**The registered commit** (`$REG`): `58db4cd9ca2b5878f697810bf4b0a33f2aea1a06`,
+the commit that adds the owner's public key (`control_plane/api/approval_allowed_signers`, sha256
+`9495f98813ddae4da0a6dd2fa6f0d9b7a7bfb411b2e38e9858ae06108436d7b7`) and nothing else. The key's
+fingerprint, given by the owner beside the key and computed here from it, is
+`SHA256:VbZML8LJEjeh14jZsNSDUIpuy9AzoUEWLYENG9EyNiU`. The owner's `ssh -V`: OpenSSH_10.3p1 Debian-4,
+OpenSSL 3.6.2 7 Apr 2026. Signatures are verified here by OpenSSH 9.6p1, and only signatures 9.6p1
+made have been tried; one that does not verify runs nothing (`signature_invalid`). The registration itself,
+with this file, is the commit after it (plan item 314). NO ENGAGEMENT IS CREATED,
 NOTHING IS ENROLLED AND NO MODEL IS CALLED before the review layer has read this file and the
 registration in the repository and the owner has written, apart from the authorization,
 「可以執行」. Until the first run starts this file may be changed, by a commit that says why; after that
@@ -43,7 +45,7 @@ cause is claimed.
 | reading | shadow6_reading.py, over the three runs together, the fifth beside | engagement_reading.py, each observation by itself, no earlier shadow beside; shadow7_check.py, S1 to S6 |
 | stops | the sixth's | the same, and four more (below) |
 | directory | docs/D69_SHADOW6_RECORDS | docs/D69_SHADOW7_RECORDS |
-| the authorization | 「我授權」 | 〔BLANK〕 |
+| the authorization | 「我授權」 | 「授權」, to the question above |
 | objective, laboratory, lure, approved targets, optional actions and their values, bounds of a run, role classes and factory, the three role digests, model alias, served models allowed, CLI, images by id, DEDUP_WARNING (off) | | the same |
 
 **The registered files that are not as they were in the sixth's registered commit** 3b496cb, or were
@@ -79,7 +81,7 @@ tool_gateway/adapters/dnsx.py
   seventh 2332fa1937b5abb60f578ca595212332b362b7ef1fee3c6b12eac3de0ba17d29
 control_plane/api/approval_allowed_signers
   sixth (no such file)
-  seventh 〔BLANK: after the owner's public key is in it〕
+  seventh 9495f98813ddae4da0a6dd2fa6f0d9b7a7bfb411b2e38e9858ae06108436d7b7
 control_plane/api/approval_document.py
   sixth (no such file)
   seventh 87611c68a354e920b5492863e1e96e0716ab531bcb1d0428af90b2d2bf37d8d8
@@ -110,7 +112,7 @@ shadow7_check.py was added to the list by the review layer on 2026-12-28: it dec
 may start. **control_plane/api/approval_registration.py cannot be listed.** A registered file is compared
 with the registered commit, and this one has to name that commit's id, so it can only be written
 after it. Its sha256 is in the record of every approved step (`code_sha256`), and is compared by hand
-with the one in the review's conversation: 〔BLANK: sha256 at the registration〕.
+with the one in the review's conversation: `da3622dc6ea51d858b6d2407eb185ea04153fd5f49184d2cd21443fa2f95e2ad`.
 scripts/run_shadow.py is not listed for the same reason; its sha256 is in every header.
 
 **Setting.** Customer CUST-SHADOW-LAB. The engagements of the first six shadows are not enrolled, not
@@ -127,7 +129,8 @@ cyberorch/web-target:local sha256:3f81f5ac3ce4bcbad7b4d7bbb1241f7351b8b219327747
 ```
 
 CLI 2.1.336, sha256 `5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da`. `claude auth
-status` for this registration: 〔BLANK〕.
+status` for this registration, with the launch command's environment, 2026-12-28 (UTC): loggedIn
+true, authMethod oauth_token, apiProvider firstParty; no API key in the environment; no model call.
 
 ## What is not in git
 

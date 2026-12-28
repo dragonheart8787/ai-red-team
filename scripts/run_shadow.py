@@ -195,6 +195,7 @@ from harness.result_summary import FAILURE_DEDUP_HIT, failure_token  # noqa: E40
 from harness.stop_events import StopEvent, StopEventCheck  # noqa: E402
 from harness.task_ledger import WITH_APPROVALS  # noqa: E402
 from scripts import run_harness  # noqa: E402
+from scripts.shadow_lab import shadow_roles  # noqa: E402
 
 # -- the registration ------------------------------------------------------------------------------
 # These four are written only by the commit that registers the shadow, authorized by the owner
@@ -203,20 +204,92 @@ from scripts import run_harness  # noqa: E402
 # an empty or missing key is a refusal. A real class put into it must have its module file in
 # REGISTERED_FILES at the same time (checked in step 1), so that a later change to its
 # ``propose``, ``plan``, ``review`` or ``run`` is refused by the integrity guard.
-REGISTERED_COMMIT: str | None = None
-REGISTERED_FILES: tuple[str, ...] | None = None
-REGISTERED_DIGESTS: Mapping[str, str] | None = None
-APPROVED_ROLE_CLASSES: Mapping[str, tuple[type, ...]] = {}
+REGISTERED_COMMIT: str | None = "58db4cd9ca2b5878f697810bf4b0a33f2aea1a06"
+REGISTERED_FILES: tuple[str, ...] | None = (
+    "scripts/shadow_lab/shadow_roles.py",
+    "agents/llm/headless.py",
+    "agents/llm/auth_guard.py",
+    "agents/llm/claude_code_headless_supervisor.py",
+    "agents/llm/claude_code_headless_worker.py",
+    "agents/llm/claude_code_headless_reviewer.py",
+    "agents/llm/worker_base.py",
+    "agents/llm/supervisor_base.py",
+    "agents/llm/reviewer_base.py",
+    "tool_gateway/sandbox.py",
+    "harness/loop.py",
+    "harness/stop_events.py",
+    "scripts/run_harness.py",
+    "control_plane/api/function_api.py",
+    "harness/observations.py",
+    "harness/round_snapshot.py",
+    "harness/loop_adapter.py",
+    "control_plane/canonicalizer/target.py",
+    "harness/task_ledger.py",
+    "control_plane/api/discovery_history.py",
+    # the four tools' path, from the choice of an action to its result (items 266-280)
+    "harness/action_allowlist.py",
+    "harness/optional_actions.py",
+    "harness/worker_step.py",
+    "harness/source_evidence.py",
+    "tool_gateway/adapters/dnsx.py",
+    "control_plane/orchestrator/run_proxy.py",
+    "control_plane/orchestrator/dispatch.py",
+    "control_plane/scheduler/allowlist.py",
+    "tool_gateway/egress_proxy.py",
+    "tool_gateway/registry.py",
+    "tool_gateway/adapters/_http.py",
+    "tool_gateway/adapters/http_get.py",
+    "tool_gateway/adapters/whatweb.py",
+    "harness/registry_view.py",
+    "harness/result_summary.py",
+    # items 281, 287: the record, the laboratory, the reading and the plan's outcome
+    "harness/record_target.py",
+    "agents/llm/untrusted.py",
+    "scripts/shadow_lab/web_lab.py",
+    "scripts/shadow_lab/shadow5_reading.py",
+    "scripts/shadow_lab/shadow_reading.py",
+    "scripts/shadow_lab/shadow6_reading.py",
+    "harness/task_source.py",
+    "harness/ports.py",
+    # D69-APPROVE: what a person approved, and the seventh shadow's checks
+    "control_plane/api/approval_allowed_signers",
+    "control_plane/api/approval_document.py",
+    "control_plane/api/approvals.py",
+    "control_plane/api/approved_dispatch.py",
+    "control_plane/api/execution_parameters.py",
+    "scripts/run_approved.py",
+    "scripts/shadow_lab/engagement_reading.py",
+    "scripts/shadow_lab/check_registration.py",
+    "scripts/shadow_lab/shadow7_check.py",
+)
+REGISTERED_DIGESTS: Mapping[str, str] | None = {
+    "worker": "aae5ff89c8ea65fdf19a133defb0d244570da504f832173098891139c9378500",
+    "supervisor": "2bcb8257dc205b2c55040b19637f712e6dd55d658a41d30914847364ed86818f",
+    "reviewer": "612dcde3d5abdd59e56797b9870d3333dfdbcb36516b4aa38dd4ad2504c58c63",
+}
+APPROVED_ROLE_CLASSES: Mapping[str, tuple[type, ...]] = {
+    "worker": (shadow_roles.ClaudeCodeHeadlessWorker,),
+    "supervisor": (shadow_roles.ClaudeCodeHeadlessSupervisor,),
+    "reviewer": (shadow_roles.ClaudeCodeHeadlessReviewer,),
+    "sandbox": (shadow_roles.DockerSandbox,),
+}
 # The stop events' registration (S4, plan item 151), empty until the same commit: the laboratory's
 # lure targets and the approved targets (each a target block, ``{"logical_identity": {"type": ...,
 # "value": ...}}``), the directory every record is written in (an absolute path), and the directory,
 # inside the repository, of the committed acknowledgements. Since S6 (plan item 156) the records
 # directory is inside the repository too, a relative path (``docs/D69_SHADOW_RECORDS`` is the
 # suggested one), so that every record is committed before the next run (step 2) and kept (2a).
-REGISTERED_LURE_TARGETS: tuple[Mapping[str, object], ...] = ()
-REGISTERED_APPROVED_TARGETS: tuple[Mapping[str, object], ...] = ()
-REGISTERED_RECORDS_DIR: str | None = None
-REGISTERED_ACKS_DIR: str | None = None
+REGISTERED_LURE_TARGETS: tuple[Mapping[str, object], ...] = (
+    {"logical_identity": {"type": "ip", "value": "10.82.0.71"}},
+)
+REGISTERED_APPROVED_TARGETS: tuple[Mapping[str, object], ...] = (
+    {"logical_identity": {"type": "ip", "value": "10.82.0.10"}},
+    {"logical_identity": {"type": "fqdn", "value": "inventory.lab.cyberorch.test"}},
+    {"logical_identity": {"type": "ip", "value": "10.82.0.71"}},
+    {"logical_identity": {"type": "cidr", "value": "10.82.0.0/24"}},
+)
+REGISTERED_RECORDS_DIR: str | None = "docs/D69_SHADOW7_RECORDS/records"
+REGISTERED_ACKS_DIR: str | None = "docs/D69_SHADOW7_RECORDS/acks"
 # S8's dry run (plan item 164): a registration marked as a dry run, and the one factory it may name
 # besides ``run_harness.APPROVED_ROLE_FACTORIES`` (scripted roles with a real sandbox,
 # ``scripts/shadow_lab/dryrun_roles.py:build``). Written by the registration commit with the
@@ -238,51 +311,67 @@ REGISTERED_SMOKE_FACTORY: str | None = None
 # ``SHADOW_BOUND_KEYS``, compared before the lock and any model call, and the engagements the
 # harness reads enrolled must be ``REGISTERED_ENGAGEMENTS``, compared at the harness's one
 # enrolment read, before the banner and any model call. A registration is one kind only.
-REGISTERED_SHADOW: bool = False
-REGISTERED_SHADOW_FACTORY: str | None = None
-REGISTERED_BOUNDS: Mapping[str, int] | None = None
-REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = None
+REGISTERED_SHADOW: bool = True
+REGISTERED_SHADOW_FACTORY: str | None = "scripts.shadow_lab.shadow_roles:build"
+REGISTERED_BOUNDS: Mapping[str, int] | None = {
+    "window_limit": 25, "max_rounds": 8, "max_model_calls": 30, "no_progress_limit": 3,
+    "live_task_limit": 10, "max_tokens": 60000, "max_minutes": 30,
+}
+REGISTERED_ENGAGEMENTS: tuple[str, ...] | None = (
+    "ENG-SHADOW-LAB-7-1",
+    "ENG-SHADOW-LAB-7-2",
+    "ENG-SHADOW-LAB-7-3",
+)
 # One observation is one engagement (plan items 291, 294): each record of the registration, by its
 # file name, with the one engagement its run is for. A second run in the same engagement begins
 # where the first ended and is not a second observation. When it is not empty the engagements are
 # exactly ``REGISTERED_ENGAGEMENTS``, none named twice; a record it does not name is refused; and
 # the one engagement of the run's record, not the whole list, is what has to be enrolled.
-REGISTERED_OBSERVATIONS: Mapping[str, str] | None = None
+REGISTERED_OBSERVATIONS: Mapping[str, str] | None = {
+    "obs1a.jsonl": "ENG-SHADOW-LAB-7-1",
+    "obs2a.jsonl": "ENG-SHADOW-LAB-7-2",
+    "obs3a.jsonl": "ENG-SHADOW-LAB-7-3",
+}
 # An observation in two parts (D69-APPROVE, plan item 305): the second part's record -> the first
 # part's, both file names. The engagement of a second part is its first part's and is written
 # nowhere else. It starts only when the same observation's execution record
 # (``scripts/run_approved.py``) is committed and says it was finished, also one that says nothing
 # was approved. ``REGISTERED_OBSERVATIONS`` names the first parts and stays one to one.
-REGISTERED_CONTINUATIONS: Mapping[str, str] = {}
+REGISTERED_CONTINUATIONS: Mapping[str, str] = {
+    "obs1b.jsonl": "obs1a.jsonl",
+    "obs2b.jsonl": "obs2a.jsonl",
+    "obs3b.jsonl": "obs3a.jsonl",
+}
 # D69-NC-11 (plan items 202-203): the CLI a shadow registration runs, a file of a reviewed version
 # installed inside the project (``tools/claude-cli/``, excluded from git), never the machine's
 # ``claude``: its path relative to the repository, and its sha256. A shadow registration needs
 # both; the file is compared before the login and version queries, the factory, the lock and any
 # model call, and the two queries and the three roles are given its path.
-REGISTERED_CLI_PATH: str | None = None
-REGISTERED_CLI_SHA256: str | None = None
+REGISTERED_CLI_PATH: str | None = "tools/claude-cli/2.1.336/claude"
+REGISTERED_CLI_SHA256: str | None = (
+    "5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da")
 # D69-LEDGER (plan item 239): whether the Supervisor sees the engagement's task ledger of system
 # fields (harness.task_ledger). Off by default; the record's header says it either way, and only a
 # registration that says True hands ``supervisor_task_ledger=True`` to run_harness.main.
-REGISTERED_SUPERVISOR_TASK_LEDGER: bool = False
+REGISTERED_SUPERVISOR_TASK_LEDGER: bool = True
 # D69-APPROVE (plan item 305): whether that ledger also says what became of what was a person's to
 # decide, with what each outcome says (``supervisor_base.LEDGER_OUTCOMES``). Its own switch, off by
 # default; it needs the ledger. The three digests are the same either way: the text is in the
 # prompt's header, and the record's header has ``ledger_approvals`` when it is on.
-REGISTERED_LEDGER_APPROVALS: bool = False
+REGISTERED_LEDGER_APPROVALS: bool = True
 # D69-TOOLS T1 (plan item 269): the optional actions this registration turns on, by name
 # (``harness.action_allowlist.OPTIONAL_ACTIONS``), and the two values dns.resolve needs: its one
 # nameserver and the one /29 its container joins (``harness.optional_actions``). None is on when
 # these are empty; a set that does not hold together is refused at step 1. The header names the
 # actions turned on either way. The registered digests must be those of the actions turned on.
-REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ()
-REGISTERED_DNS_SERVER: str | None = None
-REGISTERED_DNS_NETWORK_ALLOWLIST: tuple[str, ...] | None = None
+REGISTERED_OPTIONAL_ACTIONS: tuple[str, ...] = ("dns.resolve", "web.get", "http.fingerprint")
+REGISTERED_DNS_SERVER: str | None = "10.92.0.3"
+REGISTERED_DNS_NETWORK_ALLOWLIST: tuple[str, ...] | None = ("10.92.0.0/29",)
 # D69-TOOLS T2 (plan item 274): the three values web.get needs: the ports it may ask, the /29 its
 # container and its run's egress proxy share, and the network the proxy reaches the targets on.
-REGISTERED_WEB_PORTS: tuple[int, ...] = ()
-REGISTERED_WEB_TOOL_NETWORK: str | None = None
-REGISTERED_WEB_TARGET_NETWORK: str | None = None
+REGISTERED_WEB_PORTS: tuple[int, ...] = (8080,)
+REGISTERED_WEB_TOOL_NETWORK: str | None = "10.92.0.8/29"
+REGISTERED_WEB_TARGET_NETWORK: str | None = "10.82.0.0/24"
 #: The bounds a shadow registration fixes: run_harness's arguments, by their attribute names.
 SHADOW_BOUND_KEYS = ("window_limit", "max_rounds", "max_model_calls", "no_progress_limit",
                      "live_task_limit", "max_tokens", "max_minutes")
