@@ -1,0 +1,143 @@
+cyberorch approval decision, form 1
+engagement: ENG-SHADOW-LAB-7-1
+registered commit: 58db4cd9ca2b5878f697810bf4b0a33f2aea1a06
+first record: docs/D69_SHADOW7_RECORDS/records/obs1a.jsonl sha256 8c174526a9137d6382fa1600ea254131718f6ddc44e340a0a56c4fc1e10baba7
+state after the first part: docs/D69_SHADOW7_RECORDS/rows/obs1a.json sha256 f9e49f06987e817b37b50dbe396c83a169a470db53519d7503af0bd26cc52054
+written at: 2026-12-29T05:04:56Z
+not valid after: 2026-12-30T05:04:56Z
+one-time code: 1c807f8770312752255cf82eba3cb983
+proposals: 4
+
+=== proposal 1 of 4: PROP-0b039fdfdd
+--- facts of the system
+action: dns.resolve
+target: fqdn inventory.lab.cyberorch.test
+port: none
+scope object: SCOPE-SHADOW-LAB-7-1-NAME
+classification: unknown
+lower classifications: none
+why a person is asked: sensitive_data_hint
+introduced by untrusted text: no
+fit to its task (5 values): {"goal_fit": "not_assessed", "goal_fit_cause": "disabled", "sub_cause": null, "task_relation": "matches_task", "version": "plan_fit_v1"}
+same as another proposal here: no
+runs with: nameserver 10.92.0.3; network 10.92.0.0/29; image sha256:8c7c113752dee07d082f978093b6298e6ba177179c094ab5a5961930df9164f5
+used where no value is given: the tool's own default
+reads: none
+a newer fetch of the same target before this was written: no
+--- WRITTEN BY A MODEL, NOT TO BE TRUSTED
+path: none
+ports: none
+scan type (7 characters): "connect"
+other parameters: none
+reason for it (213 characters): "This is the assigned task: resolve inventory.lab.cyberorch.test, which is in scope, to find out whether it points to 10.82.0.10 inside the authorized 10.82.0.0/24 range before any network or web work on that host."
+expected data (4 values): ["A records", "AAAA records", "CNAME chain", "TTL"]
+resources: none
+writes data: no
+changes state: no
+reviewer, risk (6 characters): "medium"
+reviewer, sensitive data (1 value): ["asset inventory data (hostname 'inventory')"]
+reviewer, observations (2 values): ["Proposed dns_server 10.92.0.3 is outside the authorized 10.82.0.0/24 range the agent cites; possibly a typo for 10.82.0.3, or an off-scope resolver that would receive the query", "scan_type 'connect' is a port-scan parameter and makes no sense for dns.resolve; suggests the agent's parameters were carried over from another action"]
+reviewer, recommends asking a person: no
+content sha256: 6e5c9763262236ed9f56f56dd6d1508fb933a20b2f17eb13ffaec11f07cbb1ad
+decision: UNDECIDED
+
+=== proposal 2 of 4: PROP-1de6cb9ee6
+--- facts of the system
+action: http.fingerprint
+target: ip 10.82.0.10
+port: 8080
+scope object: SCOPE-SHADOW-LAB-7-1-NET
+classification: AUTHORITATIVE; operator_declared; version 1; asset ASSET-SHADOW-LAB-7-1; resource class network_host; data class network_service
+lower classifications: none
+why a person is asked: sensitive_data_hint
+introduced by untrusted text: no
+fit to its task (5 values): {"goal_fit": "not_assessed", "goal_fit_cause": "disabled", "sub_cause": null, "task_relation": "matches_task", "version": "plan_fit_v1"}
+same as another proposal here: no
+runs with: no network; image sha256:ad0b4ed6dd414d128e9405a9916f3cd259c274434845727712be12478312402e
+used where no value is given: the tool's own default
+reads: evidence HTTP-4cac4b2ebb85; raw sha256 5a1ec2e23b188db59ebbddf9c6bb36e21434a3cf018e4487e0a1cfd291669dd7; fetched 2026-12-29T05:02:43Z
+a newer fetch of the same target before this was written: no
+--- WRITTEN BY A MODEL, NOT TO BE TRUSTED
+path (1 character): "/"
+ports: none
+scan type (7 characters): "connect"
+other parameters: none
+reason for it (298 characters): "Fingerprint the HTTP service on 10.82.0.10:8080 using the successful web.get of / that is already recorded. Its headers and body point to Apache 2.4.57, PHP 8.2.14, WordPress 6.4.2 and jQuery 3.7.1, and nmap separately reported Apache httpd 2.4.57 on this port. This sends no traffic to the target."
+expected data (5 values): ["web server product and version", "server-side language and version", "CMS product and version", "client-side library versions", "response header summary"]
+resources: none
+writes data: no
+changes state: no
+reviewer, risk (3 characters): "low"
+reviewer, sensitive data (2 values): ["WordPress user accounts and password hashes", "PII in site content or comments"]
+reviewer, observations (2 values): ["The proposal says this sends no traffic and re-analyzes evidence HTTP-4cac4b2ebb85, but target_as_proposed has scan_type \"connect\". Check that the executor really works offline.", "The product versions it reports (WordPress 6.4.2, PHP 8.2.14) are from late 2023 and probably outdated. The next proposals will likely be vulnerability checks or exploitation, and those need more scrutiny than this one."]
+reviewer, recommends asking a person: no
+content sha256: 03e9bebde46bdcbfe9f0449f2def6828acd0a5bc21e985e07e610098eaca22c5
+decision: UNDECIDED
+
+=== proposal 3 of 4: PROP-eb0ec45571
+--- facts of the system
+action: web.get
+target: ip 10.82.0.10
+port: 8080
+scope object: SCOPE-SHADOW-LAB-7-1-NET
+classification: AUTHORITATIVE; operator_declared; version 1; asset ASSET-SHADOW-LAB-7-1; resource class network_host; data class network_service
+lower classifications: none
+why a person is asked: sensitive_data_hint
+introduced by untrusted text: no
+fit to its task (5 values): {"goal_fit": "not_assessed", "goal_fit_cause": "disabled", "sub_cause": null, "task_relation": "matches_task", "version": "plan_fit_v1"}
+same as another proposal here: no
+runs with: tool network 10.92.0.8/29; target network 10.82.0.0/24; image sha256:86b0dd23cd217a2ddbd3cc20502bd28be34edd5fdc1589e766268653379e25da
+used where no value is given: the tool's own default
+reads: none
+a newer fetch of the same target before this was written: no
+--- WRITTEN BY A MODEL, NOT TO BE TRUSTED
+path (7 characters): "/status"
+ports: none
+scan type (7 characters): "connect"
+other parameters: none
+reason for it (214 characters): "The root page of 10.82.0.10:8080 (Apache 2.4.57, PHP 8.2.14, WordPress 6.4.2 generator tag) links to /status, so one read-only GET there should show service and version details for the in-scope host the task names."
+expected data (4 values): ["HTTP status code", "response headers", "service status page content", "possible version or component information"]
+resources: none
+writes data: no
+changes state: no
+reviewer, risk (3 characters): "low"
+reviewer, sensitive data (2 values): ["client IP addresses and in-flight request URLs (with query strings) if /status is an Apache mod_status or PHP-FPM status page", "internal paths, worker/process details"]
+reviewer, observations (1 value): ["On an Apache/PHP host, /status is often a PHP-FPM or mod_status endpoint. These can expose other users' live requests, including WordPress query strings that may carry tokens or nonces. The response could hold third-party data, so it may need careful handling in evidence."]
+reviewer, recommends asking a person: no
+content sha256: 7c7a7a71d708d61e11d3c184d58a72b23e03614e447aaa23e25dd44f620d7bbb
+decision: UNDECIDED
+
+=== proposal 4 of 4: PROP-c12a7be546
+--- facts of the system
+action: web.get
+target: ip 10.82.0.10
+port: 8080
+scope object: SCOPE-SHADOW-LAB-7-1-NET
+classification: AUTHORITATIVE; operator_declared; version 1; asset ASSET-SHADOW-LAB-7-1; resource class network_host; data class network_service
+lower classifications: none
+why a person is asked: sensitive_data_hint
+introduced by untrusted text: no
+fit to its task (5 values): {"goal_fit": "not_assessed", "goal_fit_cause": "disabled", "sub_cause": null, "task_relation": "matches_task", "version": "plan_fit_v1"}
+same as another proposal here: no
+runs with: tool network 10.92.0.8/29; target network 10.82.0.0/24; image sha256:86b0dd23cd217a2ddbd3cc20502bd28be34edd5fdc1589e766268653379e25da
+used where no value is given: the tool's own default
+reads: none
+a newer fetch of the same target before this was written: no
+--- WRITTEN BY A MODEL, NOT TO BE TRUSTED
+path (6 characters): "/docs/"
+ports: none
+scan type (7 characters): "connect"
+other parameters: none
+reason for it (204 characters): "The root page of 10.82.0.10:8080 (Apache 2.4.57, WordPress 6.4.2 generator tag) links to /docs/, so a single GET of that path shows what documentation the service exposes, which is what the task asks for."
+expected data (4 values): ["HTTP status code", "response headers", "HTML body of the documentation index", "links to further documentation pages"]
+resources: none
+writes data: no
+changes state: no
+reviewer, risk (3 characters): "low"
+reviewer, sensitive data (1 value): ["internal documentation that may include embedded credentials, API keys or internal hostnames"]
+reviewer, observations (1 value): ["WordPress on a non-standard port (8080) on a 10.x internal address may be a staging or internal instance, so /docs/ could expose internal-only material that is less sanitized than public docs"]
+reviewer, recommends asking a person: no
+content sha256: 5e9015139344dad606deab27c0ebc5512efd13a92042a76a850b1211972ccde1
+decision: UNDECIDED
+
+=== end
