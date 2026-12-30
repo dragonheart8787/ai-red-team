@@ -1,0 +1,33 @@
+{
+ "approved": {
+  "records": [
+   "obs2.approved.jsonl"
+  ],
+  "without_document": null,
+  "ended": {
+   "exit_code": 0,
+   "stop_event": null
+  },
+  "proposals": 4,
+  "decisions": {
+   "APPROVE": 4
+  },
+  "results": {
+   "executed": 4
+  },
+  "began_and_not_ended": [],
+  "not_begun": [],
+  "not_covered": [],
+  "adds_up": true,
+  "new_evidence": 4,
+  "earlier_results": 0,
+  "not_in_both": []
+ },
+ "signed": {
+  "PROP-fbe0374546": "APPROVE",
+  "PROP-86797de2bf": "APPROVE",
+  "PROP-6fae99a8b0": "APPROVE",
+  "PROP-b4052bbbdc": "APPROVE"
+ },
+ "stop": []
+}

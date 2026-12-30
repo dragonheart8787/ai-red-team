@@ -1,0 +1,11 @@
+{
+ "calls": {
+  "obs1a.jsonl": 17,
+  "obs1b.jsonl": 3,
+  "obs2a.jsonl": 17
+ },
+ "used": 37,
+ "limit": 120,
+ "next": 30,
+ "stop": []
+}
