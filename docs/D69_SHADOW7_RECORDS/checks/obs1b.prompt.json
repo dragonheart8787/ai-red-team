@@ -1,0 +1,19 @@
+{
+ "engagement": "ENG-SHADOW-LAB-7-1",
+ "prompt_chars": {
+  "trusted": 7315,
+  "untrusted": 2875
+ },
+ "outcomes": {
+  "TASK-4897b917f3": "HUMAN_APPROVAL:awaiting_approval",
+  "TASK-9d57e824bd": "executed",
+  "TASK-bea0ea8b26": "executed",
+  "TASK-f5864b8036": "HUMAN_APPROVAL:awaiting_approval",
+  "TASK-b930b1790d": "HUMAN_APPROVAL:awaiting_approval",
+  "TASK-f2e4337312": "HUMAN_APPROVAL:awaiting_approval"
+ },
+ "evidence": [
+  "HTTP-4cac4b2ebb85",
+  "NMAP-82422f3ffb58"
+ ]
+}
