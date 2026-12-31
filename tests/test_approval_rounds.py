@@ -233,8 +233,7 @@ def test_K1_the_switch_off(lab):
     _new()
     _state(lab, "closed", "approval_denied", "document")
     assert _shown(lab.eid) == ["HUMAN_APPROVAL"]
-    # the seventh laboratory shadow's registration (plan item 314); restored when it is emptied
-    assert run_shadow.REGISTERED_LEDGER_APPROVALS is True
+    assert run_shadow.REGISTERED_LEDGER_APPROVALS is False
     assert run_shadow.Registration(None, None, None).ledger_approvals is False
     assert "task_ledger_outcomes" not in _header(supervisor_base.StateSummary("E", "o"))
 

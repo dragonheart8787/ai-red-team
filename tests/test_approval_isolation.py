@@ -218,12 +218,10 @@ def test_I4_the_program_has_nothing_that_turns_it_on():
 
 def test_I5_nothing_is_registered_by_default(approvals_as_registered):
     _new()
-    # the seventh laboratory shadow's registration (plan item 314); restored when it is emptied
-    names = ["ENG-SHADOW-LAB-7-1", "ENG-SHADOW-LAB-7-2", "ENG-SHADOW-LAB-7-3"]
-    assert sorted(approval_registration.REGISTERED) == names
+    assert dict(approval_registration.REGISTERED) == {}
     found = _asked()
-    assert found["registered"] == repr(dict(approval_registration.REGISTERED))
-    assert (found["ledger_approvals"], found["signers"]) == (True, True)
+    assert (found["registered"], found["ledger_approvals"], found["signers"]) == (
+        "{}", False, False)
 
 
 def test_I6_the_programs_two_registrations_agree():
