@@ -267,6 +267,9 @@ FILE_REGISTRY = {
     "control_plane/reconciler/act.py":
         "the one caller of `stages.abandon`; closes and records by compare-and-set on the stage "
         "and `stage_updated_at` the plan saw; verifies the stage afterwards",
+    "control_plane/reporting/gate.py":
+        "reads the proposals that are `awaiting_approval`, to list them in the findings report; in "
+        "a read-only transaction, writes none (D69-REPORT)",
     "control_plane/reconciler/model.py":
         "plain data the plan hands on (`expected_stage`, `pipeline_stage`); decides no stage",
     "control_plane/reconciler/observe.py":
