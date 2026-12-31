@@ -1,10 +1,10 @@
 # ruff: noqa: E501  -- the edits quote source lines verbatim; they must match exactly
-"""The mutations of the findings report (D69-REPORT, plan items 319, 320), as runnable checks
+"""The mutations of the findings report (D69-REPORT, plan items 319 to 322), as runnable checks
 (``mutation_check.py``).
 
 ``python scripts/mutations_findings_report.py --list`` names them. The tables they are held against
-are the pre-registered blocks of ``tests/test_findings_report.py`` and
-``tests/test_findings_report_structure.py``.
+are the pre-registered blocks of ``tests/test_findings_report.py``,
+``tests/test_findings_report_structure.py`` and ``tests/test_findings_report_v2.py``.
 """
 
 from __future__ import annotations
@@ -17,6 +17,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mutation_check import Edit, Mutation, main  # noqa: E402
 
 TABLE, SHAPE = "tests/test_findings_report.py", "tests/test_findings_report_structure.py"
+FORM2 = "tests/test_findings_report_v2.py"
+W1, W2 = "test_W1_the_items_of_one_rule_are_one_section", "test_W2_one_section_for_each_rule"
+W3, W4 = "test_W3_the_form_of_the_json", "test_W4_the_appendices_did_not_change"
+W5, W6 = "test_W5_the_actions_are_those_of_the_registry", "test_W6_the_actions_without_evidence"
+W7, W8 = "test_W7_the_two_sentences_and_the_version", "test_W8_the_body_names_no_rule_by_its_number"
+W9 = "test_W9_the_tools_own_number_only_when_it_gives_one"
 GATE, RULE = "control_plane/reporting/gate.py", "control_plane/reporting/rules.py"
 RENDER, SCRIPT = "control_plane/reporting/render.py", "scripts/write_findings_report.py"
 G1, G2 = "test_G1_each_condition_of_the_gate", "test_G2_the_source_of_a_fingerprint"
@@ -127,8 +133,8 @@ CATALOGUE = [
     one("69", "nothing excluded is not said", RENDER, "        out += [say[\"excluded_text\"], \"\", *_table(listed, _listing(report[\"excluded\"], lang, say))]\n    else:\n        out += [say[\"zero\"], \"\"]\n", "        out += [say[\"excluded_text\"], \"\", *_table(listed, _listing(report[\"excluded\"], lang, say))]\n", V1),
     one("70", "nothing excluded and the part is not there", RENDER, "    out += [f\"## {say['excluded']}\", \"\"]\n", "    out += [f\"## {say['excluded']}\", \"\"] if report[\"excluded\"] else []\n", V1),
     one("71", "no findings is not said", RENDER, "*((\"states\",) if made else (\"no_findings\",))", "*((\"states\",) if made else ())", V1),
-    one("72", "an item does not say what it cannot say", RENDER, "*(f\"- {said}\" for said in text[\"cannot_say\"])", "*()", V2),
-    one("73", "an item does not say its status", RENDER, "            \"\", text[\"status\"], \"\", say[\"reported\"]", "            \"\", say[\"reported\"]", V2),
+    one("72", "an item does not say what it cannot say", RENDER, "*(f\"- {line}\" for line in text[\"cannot_say\"])", "*()", V2),
+    one("73", "an item does not say its status", RENDER, "                said[\"status\"], \"\", say[\"reported\"]", "                say[\"reported\"]", V2),
     one("74", "a repair does not say where it comes from", RENDER, "_from(text, lang),\n", "\n", V2),
     one("75", "evidence that supports nothing is not listed", RENDER, "for item, why in unused]", "for item, why in unused[:0]]", V4),
     one("76", "runs that failed are not counted", RENDER, "count[\"runs\"] - count[\"succeeded\"] for count", "0 for count", V3),
@@ -153,6 +159,22 @@ CATALOGUE = [
     one("88", "English when nothing is said", SCRIPT, "default=\"zh\"", "default=\"en\"", O3),
     one("89", "it can start a tool", GATE, "import hashlib\n", "import hashlib\n\nimport tool_gateway.registry  # noqa: F401\n", "test_X1_only_these_modules", "test_X2_nothing_forbidden_comes_with_it", test=SHAPE),
     one("90", "it writes a finding", GATE, "        found = conn.execute(text(_SQL)).mappings().one()\n", "        conn.execute(text(\"INSERT INTO findings DEFAULT VALUES\")) if False else None\n        found = conn.execute(text(_SQL)).mappings().one()\n", "test_X3_no_write_and_no_program", test=SHAPE),
+    # the second form of the text (plan item 321)
+    one("91", "every item says what the rule says of all", RENDER, "                *_block(REPORTED, *(map(_line, one[\"reported\"]) if one[\"reported\"] else [\"none\"]))]\n", "                *_block(REPORTED, *(map(_line, one[\"reported\"]) if one[\"reported\"] else [\"none\"])),\n                *(f\"- {line}\" for line in said[\"cannot_say\"])]\n", W1, W2, test=FORM2),
+    one("92", "a section for every item", RENDER, "        for rule in dict.fromkeys(one[\"rule\"] for one in of):\n            out += _section([one for one in of if one[\"rule\"] == rule], lang, say)\n", "        for one in of:\n            out += _section([one], lang, say)\n", W1, W2, test=FORM2),
+    one("93", "only the first item of a rule is shown", RENDER, "    for one in items:\n        said", "    for one in items[:1]:\n        said", W1, W2, test=FORM2),
+    one("94", "an item does not say its number", RENDER, "**{one['id']}** ", "", W1, W2, test=FORM2),
+    one("95", "the first item's sentence is every item's", RENDER, "        said = one[\"texts\"][lang]\n", "        said = text\n", W1, test=FORM2),
+    one("96", "only actions that have a rule are listed", RENDER, "sorted(set(rules.REGISTERED_ACTIONS)\n", "sorted({rule.action for rule in rules.RULES.values()}\n", f"{W6}[nothing-zh]", f"{W6}[recon excluded-en]", test=FORM2),
+    one("97", "an action without a rule does not say so", RENDER, "{'' if rules.has_rule(one) else note}", "", W6, test=FORM2),
+    one("98", "excluded evidence counts as a result", RENDER, "                                     - {item.action for item in accepted}),", "                                     - {item.action for item in items}),", f"{W6}[recon excluded-zh]", test=FORM2),
+    one("99", "an action is missing from the list", RULE, "\"web.get\", \"web.post\", \"web.render\",\n", "\"web.get\", \"web.render\",\n", W5, W6, test=FORM2),
+    one("100", "the version of the rule table is the first", RULE, "\"findings-rules v2\"", "\"findings-rules v2 \"", W7, test=FORM2),
+    one("101", "the tool's own number is not shown", RULE, "if certainty is not None else ()", "if False else ()", f"{W9}[True]", test=FORM2),
+    one("102", "a number the tool did not give is shown", RULE, "if certainty is not None else ()", "if True else ()", f"{W9}[False]", test=FORM2),
+    one("103", "the appendix lost a line", RENDER, "             f\"group: {one['group']}\",\n", "", W4, test=FORM2),
+    one("104", "the JSON has a key more", RENDER, "        \"group\": rule.group, \"state\"", "        \"note\": None, \"group\": rule.group, \"state\"", W3, test=FORM2),
+    one("105", "the body names a rule by its number", RULE, "所以不能拿來加強回應標頭那一類的發現。", "所以不能拿來加強 R3。", f"{W8}[zh]", W7, test=FORM2),
 ]
 
 

@@ -1,6 +1,6 @@
 """The fixed rules, sentences and texts of the findings report (D69-REPORT).
 
-Every sentence here is that of ``docs/D69_REPORT_RULES.md``, word for word. A rule reads accepted
+Every sentence here is that of ``docs/D69_REPORT_RULES_V2.md``, word for word. A rule reads accepted
 evidence only (:mod:`control_plane.reporting.gate`) and gives observations; those of one key become
 one finding. The braces of a sentence are filled with the system's values and with nothing a
 target, a tool or a model wrote as free text: a value of another type or form, and the rule does
@@ -17,10 +17,17 @@ from urllib.parse import SplitResult, urlsplit
 
 from control_plane.reporting.gate import Item
 
-RULES_VERSION = "findings-rules v1"
+RULES_VERSION = "findings-rules v2"
 WORTH, BACKGROUND = "worth_handling", "background"
 GROUPS = (WORTH, BACKGROUND)
 LANGUAGES = ("zh", "en")
+#: Every action the platform has a tool for: the keys of ``ADAPTERS`` in
+#: ``tool_gateway/registry.py``, which this package may not import. A cell of
+#: ``tests/test_findings_report_v2.py`` holds the two equal.
+REGISTERED_ACTIONS = (
+    "ad.collect", "code.scan", "code.secrets", "dns.resolve", "http.fingerprint", "network.recon",
+    "network.scan", "web.get", "web.post", "web.render",
+)
 SCAN_TYPES = ("connect", "version")
 SUGGESTED_HEADERS = ("content-security-policy", "x-content-type-options", "referrer-policy")
 FRAME, POLICY, HSTS = "x-frame-options", "content-security-policy", "strict-transport-security"
@@ -162,17 +169,17 @@ RULES: dict[str, Rule] = {
             "zh": (
                 "元件確實存在，或版本正確。",
                 "有已知漏洞；本平台沒有漏洞資料來源。",
-                "這是獨立的第二個證據：它讀的是同一個回應，所以不能拿來加強 R3。",
-                "`certainty` 是機率；那是工具自己的數字，只照列。",
+                "這是獨立的第二個證據：它讀的是同一個回應，所以不能拿來加強回應標頭那一類的發現。",
+                "工具給的信心數字是機率；那是工具自己的數字，有給才列出。",
             ),
             "en": (
                 "That the component is really there, or that the version is right.",
                 ("That there is a known vulnerability; this platform has no source of "
                  "vulnerability data."),
                 ("That this is a second, independent piece of evidence: it reads the same "
-                 "response, so it cannot support R3."),
-                ("That `certainty` is a probability; it is the tool's own number and is only "
-                 "listed."),
+                 "response, so it cannot support the findings about response headers."),
+                ("That the confidence number a tool gives is a probability; it is the tool's own "
+                 "number and is listed only when the tool gives one."),
             ),
         }),
     "R5": Rule(
@@ -521,8 +528,12 @@ def _place(one: Finding) -> tuple[Any, ...]:
             item.evidence_id, one.latest.key)
 
 
+def has_rule(action: str | None) -> bool:
+    return action in {rule.action for rule in RULES.values()}
+
+
 def _why_unused(item: Item) -> str:
-    if item.action not in {rule.action for rule in RULES.values()}:
+    if not has_rule(item.action):
         return NO_RULE
     if item.action == RULES["R1"].action and scan_covers_a_range(item):
         return NOT_ATTRIBUTABLE
@@ -533,7 +544,7 @@ def _why_unused(item: Item) -> str:
 
 # -- the report's own fixed texts ------------------------------------------------------------------
 
-#: name: {language: text}. ``docs/D69_REPORT_RULES.md`` section 3 has the same, word for word.
+#: name: {language: text}. Section 3 of that document has the same, word for word.
 TEXT: dict[str, dict[str, str]] = {
     "title": {"zh": "發現彙整報告", "en": "Findings report"},
     "generated_at": {"zh": "產生時間", "en": "Made at"},
@@ -575,7 +586,8 @@ TEXT: dict[str, dict[str, str]] = {
                "en": "Status: candidate. Not verified. Severity: not_rated."},
     "reported": {"zh": "目標或工具自報的值（未驗證）：",
                  "en": "What the target or a tool reported (not verified):"},
-    "cannot_say": {"zh": "這條不能說明：", "en": "What this item does not say:"},
+    "cannot_say": {"zh": "這一節的項目不能說明：",
+                   "en": "What the items of this section do not say:"},
     "remediation": {"zh": "修補方向", "en": "Direction for a repair"},
     "from_table": {"zh": "來自規則表，不是證據。", "en": "From the rule table, not from evidence."},
     "not_listed": {"zh": "另有 {n} 個位置沒有列出。", "en": "{n} more place(s) are not listed."},
@@ -621,6 +633,7 @@ TEXT: dict[str, dict[str, str]] = {
     "not_run": {"zh": "下列動作沒有採用任何證據，因此沒有這類結果：",
                 "en": "No evidence of these actions was accepted, so there is no result of their "
                       "kind:"},
+    "no_rule": {"zh": "沒有對應規則", "en": "no matching rule"},
     "cannot": {"zh": "本報告做不到的事", "en": "What this report cannot do"},
     "cannot_verify": {"zh": "不驗證任何一條，也沒有獨立的驗證者。",
                       "en": "It verifies no item, and there is no independent verifier."},

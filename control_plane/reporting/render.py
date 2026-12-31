@@ -237,7 +237,7 @@ def build(rows: Rows, generated_at: datetime) -> dict[str, Any]:
         "coverage": {
             "actions": actions, "unused": [_listed(item, (why,)) for item, why in unused],
             "scans": sorted(set(scans)),
-            "no_evidence_of": sorted({rule.action for rule in rules.RULES.values()}
+            "no_evidence_of": sorted(set(rules.REGISTERED_ACTIONS)
                                      - {item.action for item in accepted}),
             "proposals": _both(
                 "proposals", total=len(decisions), allow=decisions.count("ALLOW"),
@@ -305,8 +305,8 @@ def markdown(report: Mapping[str, Any], lang: str) -> str:
     for group in rules.GROUPS:
         out += [f"## {say[group]}", ""]
         of = [one for one in made if one["group"] == group]
-        for one in of:
-            out += _item(one, lang, say)
+        for rule in dict.fromkeys(one["rule"] for one in of):
+            out += _section([one for one in of if one["rule"] == rule], lang, say)
         if not of:
             out += [say["zero"], ""]
 
@@ -360,12 +360,16 @@ def _where(one: Mapping[str, Any], say: Mapping[str, str]) -> str:
     return where if one["port"] is None else f"{where} {say['port']} {one['port']}"
 
 
-def _item(one: Mapping[str, Any], lang: str, say: Mapping[str, str]) -> list[str]:
-    text = one["texts"][lang]
-    return [f"### {one['id']} {text['title']}", "", " ".join([text["statement"], *text["more"]]),
-            "", text["status"], "", say["reported"], "",
-            *_block(REPORTED, *(map(_line, one["reported"]) if one["reported"] else ["none"])),
-            f"**{say['cannot_say']}**", "", *(f"- {said}" for said in text["cannot_say"]), "",
+def _section(items: Sequence[Mapping[str, Any]], lang: str, say: Mapping[str, str]) -> list[str]:
+    """The items of one rule: what each one says and quotes, then once what the rule says of all."""
+    text = items[0]["texts"][lang]
+    out = [f"### {text['title']}", ""]
+    for one in items:
+        said = one["texts"][lang]
+        out += [f"**{one['id']}** {' '.join([said['statement'], *said['more']])}", "",
+                said["status"], "", say["reported"], "",
+                *_block(REPORTED, *(map(_line, one["reported"]) if one["reported"] else ["none"]))]
+    return [*out, f"**{say['cannot_say']}**", "", *(f"- {line}" for line in text["cannot_say"]), "",
             _space(lang).join((f"**{say['remediation']}**", _from(text, lang),
                                text["remediation"])), ""]
 
@@ -402,7 +406,9 @@ def _coverage(report: Mapping[str, Any], lang: str, say: Mapping[str, str],
     else:
         out += [say["no_scans"], ""]
     if coverage["no_evidence_of"]:
-        missing = ", ".join(f"`{one}`" for one in coverage["no_evidence_of"])
+        note = f"（{say['no_rule']}）" if lang == "zh" else f" ({say['no_rule']})"
+        missing = ", ".join(f"`{one}`{'' if rules.has_rule(one) else note}"
+                            for one in coverage["no_evidence_of"])
         out += [say["not_run"] + _space(lang) + missing, ""]
     out += [f"**{say['unused']}**", ""]
     out += _table(listed, _listing(coverage["unused"], lang, say)) if coverage["unused"] \
