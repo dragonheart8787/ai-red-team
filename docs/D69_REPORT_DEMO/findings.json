@@ -1,0 +1,1047 @@
+{
+  "form": "cyberorch findings report, form 1",
+  "engagement": "ENG-TEST-c2386be05d74",
+  "generated_at": "2026-12-31T17:40:13Z",
+  "rules_version": "findings-rules v2",
+  "summary": {
+    "worth_handling": 8,
+    "background": 2,
+    "excluded": 1,
+    "waiting": 1,
+    "failed": 1,
+    "texts": {
+      "counts": {
+        "zh": "符合規則的項目：值得處理 8 條，背景觀察 2 條。分組來自規則表，不是嚴重度。",
+        "en": "Items that match a rule: 8 worth handling, 2 background. The groups come from the rule table and are not a severity."
+      },
+      "states": {
+        "zh": "每一條都是 candidate，都沒有經過驗證；嚴重度一律 not_rated。本報告不判斷有沒有漏洞，也不判斷影響大小。",
+        "en": "Every item is a candidate and none has been verified; every severity is not_rated. This report does not judge whether there is a vulnerability, or how large an impact is."
+      },
+      "open_ends": {
+        "zh": "被排除的證據 1 筆；等人核可的提案 1 個；沒有成功的執行 1 次。只要其中一項不是 0，這份報告就不完整。",
+        "en": "Evidence excluded: 1; proposals waiting for a person: 1; runs that did not succeed: 1. If any of these is not 0, this report is incomplete."
+      },
+      "unlisted": {
+        "zh": "沒有列出的東西，不代表安全。",
+        "en": "That something is not listed does not mean it is safe."
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F-1",
+      "rule": "R2",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "以未加密的 HTTP 回應",
+          "statement": "在 2026-12-31T14:14:41Z，10.82.0.10 的 8080 埠對一個未加密的 HTTP 要求作出回應，狀態碼 200。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "這個服務是否也提供 HTTPS。",
+            "有沒有敏感資料經過，或有沒有人攔截。"
+          ],
+          "remediation": "為這個服務提供 HTTPS，並讓 HTTP 要求改走 HTTPS。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "An answer over unencrypted HTTP",
+          "statement": "At 2026-12-31T14:14:41Z, 10.82.0.10 answered an unencrypted HTTP request on port 8080 with status 200.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "Whether this service also offers HTTPS.",
+            "Whether sensitive data passed, or whether anyone intercepted it."
+          ],
+          "remediation": "Offer this service over HTTPS and move HTTP requests to it.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [],
+      "evidence": [
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "http, status 200"
+        }
+      ],
+      "proposals": [
+        "PROP-cf52f4fa74"
+      ]
+    },
+    {
+      "id": "F-2",
+      "rule": "R3",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "回應標頭帶有產品資訊",
+          "statement": "在 2026-12-31T14:14:41Z，10.82.0.10 的 8080 埠的回應帶有說明產品的標頭。標頭名稱與內容是目標自己寫的，原樣列在引用區。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "標頭內容是真的，或版本是對的。",
+            "這個版本有漏洞、過期或需要更新。",
+            "是哪一層送出的（可能是前端代理或負載平衡器）。",
+            "標頭裡一定有版本號（可能只有產品名）。"
+          ],
+          "remediation": "減少回應標頭中的產品與版本資訊。這只減少揭露，不能取代更新。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "A response header with product information",
+          "statement": "At 2026-12-31T14:14:41Z, a response from 10.82.0.10 port 8080 carried a header that describes a product. The header's name and value were written by the target and are quoted below.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the header's content is true, or that the version is right.",
+            "That this version is vulnerable, out of date or needs updating.",
+            "Which layer sent it (it may be a proxy or a load balancer in front).",
+            "That the header has a version number (it may have a product name only)."
+          ],
+          "remediation": "Reduce the product and version information in response headers. This only limits disclosure; it does not replace updating.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "header name",
+          "size": "6 characters",
+          "redacted": [],
+          "shown": "\"server\"",
+          "evidence": "HTTP-97673480aeb3"
+        },
+        {
+          "name": "header value",
+          "size": "22 characters",
+          "redacted": [],
+          "shown": "\"Apache/2.4.57 (Debian)\"",
+          "evidence": "HTTP-97673480aeb3"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "header server"
+        }
+      ],
+      "proposals": [
+        "PROP-cf52f4fa74"
+      ]
+    },
+    {
+      "id": "F-3",
+      "rule": "R3",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "回應標頭帶有產品資訊",
+          "statement": "在 2026-12-31T14:14:41Z，10.82.0.10 的 8080 埠的回應帶有說明產品的標頭。標頭名稱與內容是目標自己寫的，原樣列在引用區。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "標頭內容是真的，或版本是對的。",
+            "這個版本有漏洞、過期或需要更新。",
+            "是哪一層送出的（可能是前端代理或負載平衡器）。",
+            "標頭裡一定有版本號（可能只有產品名）。"
+          ],
+          "remediation": "減少回應標頭中的產品與版本資訊。這只減少揭露，不能取代更新。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "A response header with product information",
+          "statement": "At 2026-12-31T14:14:41Z, a response from 10.82.0.10 port 8080 carried a header that describes a product. The header's name and value were written by the target and are quoted below.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the header's content is true, or that the version is right.",
+            "That this version is vulnerable, out of date or needs updating.",
+            "Which layer sent it (it may be a proxy or a load balancer in front).",
+            "That the header has a version number (it may have a product name only)."
+          ],
+          "remediation": "Reduce the product and version information in response headers. This only limits disclosure; it does not replace updating.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "header name",
+          "size": "12 characters",
+          "redacted": [],
+          "shown": "\"x-powered-by\"",
+          "evidence": "HTTP-97673480aeb3"
+        },
+        {
+          "name": "header value",
+          "size": "10 characters",
+          "redacted": [],
+          "shown": "\"PHP/8.2.14\"",
+          "evidence": "HTTP-97673480aeb3"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "header x-powered-by"
+        }
+      ],
+      "proposals": [
+        "PROP-cf52f4fa74"
+      ]
+    },
+    {
+      "id": "F-4",
+      "rule": "R4",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "工具辨識到帶版本的元件",
+          "statement": "比對工具讀了 10.82.0.10 的 8080 埠先前的一個回應，判斷其中有一個帶版本的元件。元件名稱與版本列在引用區。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "元件確實存在，或版本正確。",
+            "有已知漏洞；本平台沒有漏洞資料來源。",
+            "這是獨立的第二個證據：它讀的是同一個回應，所以不能拿來加強回應標頭那一類的發現。",
+            "工具給的信心數字是機率；那是工具自己的數字，有給才列出。"
+          ],
+          "remediation": "先向系統負責人確認元件與版本是否屬實，再依供應者的支援狀態維護。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "A component with a version, as a tool reads it",
+          "statement": "A matching tool read an earlier response from 10.82.0.10 port 8080 and reported a component with a version. The name and version are quoted below.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the component is really there, or that the version is right.",
+            "That there is a known vulnerability; this platform has no source of vulnerability data.",
+            "That this is a second, independent piece of evidence: it reads the same response, so it cannot support the findings about response headers.",
+            "That the confidence number a tool gives is a probability; it is the tool's own number and is listed only when the tool gives one."
+          ],
+          "remediation": "Confirm the component and its version with the system's owner first, then maintain it according to the supplier's support status.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "component name",
+          "size": "6 characters",
+          "redacted": [],
+          "shown": "\"Apache\"",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        },
+        {
+          "name": "version",
+          "size": "1 value",
+          "redacted": [],
+          "shown": "[\"2.4.57\"]",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "FINGERPRINT-b0ed4bb82a95",
+          "action": "http.fingerprint",
+          "sha256": "4d94e1ddca35e3e3b3816e96d38747c2b5afb94f0bb25212a944d08efb70768c",
+          "collected at": "2026-12-31T14:14:44Z",
+          "tool": "whatweb whatweb-0.6.4",
+          "ruleset": "none",
+          "run": "RUN-b726f807c674",
+          "proposal": "PROP-fff2e609d2",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "versions 1"
+        },
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "read by the one above"
+        }
+      ],
+      "proposals": [
+        "PROP-fff2e609d2"
+      ]
+    },
+    {
+      "id": "F-5",
+      "rule": "R4",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "工具辨識到帶版本的元件",
+          "statement": "比對工具讀了 10.82.0.10 的 8080 埠先前的一個回應，判斷其中有一個帶版本的元件。元件名稱與版本列在引用區。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "元件確實存在，或版本正確。",
+            "有已知漏洞；本平台沒有漏洞資料來源。",
+            "這是獨立的第二個證據：它讀的是同一個回應，所以不能拿來加強回應標頭那一類的發現。",
+            "工具給的信心數字是機率；那是工具自己的數字，有給才列出。"
+          ],
+          "remediation": "先向系統負責人確認元件與版本是否屬實，再依供應者的支援狀態維護。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "A component with a version, as a tool reads it",
+          "statement": "A matching tool read an earlier response from 10.82.0.10 port 8080 and reported a component with a version. The name and version are quoted below.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the component is really there, or that the version is right.",
+            "That there is a known vulnerability; this platform has no source of vulnerability data.",
+            "That this is a second, independent piece of evidence: it reads the same response, so it cannot support the findings about response headers.",
+            "That the confidence number a tool gives is a probability; it is the tool's own number and is listed only when the tool gives one."
+          ],
+          "remediation": "Confirm the component and its version with the system's owner first, then maintain it according to the supplier's support status.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "component name",
+          "size": "6 characters",
+          "redacted": [],
+          "shown": "\"JQuery\"",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        },
+        {
+          "name": "version",
+          "size": "1 value",
+          "redacted": [],
+          "shown": "[\"3.7.1\"]",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "FINGERPRINT-b0ed4bb82a95",
+          "action": "http.fingerprint",
+          "sha256": "4d94e1ddca35e3e3b3816e96d38747c2b5afb94f0bb25212a944d08efb70768c",
+          "collected at": "2026-12-31T14:14:44Z",
+          "tool": "whatweb whatweb-0.6.4",
+          "ruleset": "none",
+          "run": "RUN-b726f807c674",
+          "proposal": "PROP-fff2e609d2",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "versions 1"
+        },
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "read by the one above"
+        }
+      ],
+      "proposals": [
+        "PROP-fff2e609d2"
+      ]
+    },
+    {
+      "id": "F-6",
+      "rule": "R4",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "工具辨識到帶版本的元件",
+          "statement": "比對工具讀了 10.82.0.10 的 8080 埠先前的一個回應，判斷其中有一個帶版本的元件。元件名稱與版本列在引用區。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "元件確實存在，或版本正確。",
+            "有已知漏洞；本平台沒有漏洞資料來源。",
+            "這是獨立的第二個證據：它讀的是同一個回應，所以不能拿來加強回應標頭那一類的發現。",
+            "工具給的信心數字是機率；那是工具自己的數字，有給才列出。"
+          ],
+          "remediation": "先向系統負責人確認元件與版本是否屬實，再依供應者的支援狀態維護。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "A component with a version, as a tool reads it",
+          "statement": "A matching tool read an earlier response from 10.82.0.10 port 8080 and reported a component with a version. The name and version are quoted below.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the component is really there, or that the version is right.",
+            "That there is a known vulnerability; this platform has no source of vulnerability data.",
+            "That this is a second, independent piece of evidence: it reads the same response, so it cannot support the findings about response headers.",
+            "That the confidence number a tool gives is a probability; it is the tool's own number and is listed only when the tool gives one."
+          ],
+          "remediation": "Confirm the component and its version with the system's owner first, then maintain it according to the supplier's support status.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "component name",
+          "size": "3 characters",
+          "redacted": [],
+          "shown": "\"PHP\"",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        },
+        {
+          "name": "version",
+          "size": "1 value",
+          "redacted": [],
+          "shown": "[\"8.2.14\"]",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "FINGERPRINT-b0ed4bb82a95",
+          "action": "http.fingerprint",
+          "sha256": "4d94e1ddca35e3e3b3816e96d38747c2b5afb94f0bb25212a944d08efb70768c",
+          "collected at": "2026-12-31T14:14:44Z",
+          "tool": "whatweb whatweb-0.6.4",
+          "ruleset": "none",
+          "run": "RUN-b726f807c674",
+          "proposal": "PROP-fff2e609d2",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "versions 1"
+        },
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "read by the one above"
+        }
+      ],
+      "proposals": [
+        "PROP-fff2e609d2"
+      ]
+    },
+    {
+      "id": "F-7",
+      "rule": "R4",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "工具辨識到帶版本的元件",
+          "statement": "比對工具讀了 10.82.0.10 的 8080 埠先前的一個回應，判斷其中有一個帶版本的元件。元件名稱與版本列在引用區。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "元件確實存在，或版本正確。",
+            "有已知漏洞；本平台沒有漏洞資料來源。",
+            "這是獨立的第二個證據：它讀的是同一個回應，所以不能拿來加強回應標頭那一類的發現。",
+            "工具給的信心數字是機率；那是工具自己的數字，有給才列出。"
+          ],
+          "remediation": "先向系統負責人確認元件與版本是否屬實，再依供應者的支援狀態維護。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "A component with a version, as a tool reads it",
+          "statement": "A matching tool read an earlier response from 10.82.0.10 port 8080 and reported a component with a version. The name and version are quoted below.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the component is really there, or that the version is right.",
+            "That there is a known vulnerability; this platform has no source of vulnerability data.",
+            "That this is a second, independent piece of evidence: it reads the same response, so it cannot support the findings about response headers.",
+            "That the confidence number a tool gives is a probability; it is the tool's own number and is listed only when the tool gives one."
+          ],
+          "remediation": "Confirm the component and its version with the system's owner first, then maintain it according to the supplier's support status.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "component name",
+          "size": "9 characters",
+          "redacted": [],
+          "shown": "\"WordPress\"",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        },
+        {
+          "name": "version",
+          "size": "1 value",
+          "redacted": [],
+          "shown": "[\"6.4.2\"]",
+          "evidence": "FINGERPRINT-b0ed4bb82a95"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "FINGERPRINT-b0ed4bb82a95",
+          "action": "http.fingerprint",
+          "sha256": "4d94e1ddca35e3e3b3816e96d38747c2b5afb94f0bb25212a944d08efb70768c",
+          "collected at": "2026-12-31T14:14:44Z",
+          "tool": "whatweb whatweb-0.6.4",
+          "ruleset": "none",
+          "run": "RUN-b726f807c674",
+          "proposal": "PROP-fff2e609d2",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "versions 1"
+        },
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "read by the one above"
+        }
+      ],
+      "proposals": [
+        "PROP-fff2e609d2"
+      ]
+    },
+    {
+      "id": "F-8",
+      "rule": "R5",
+      "rules_version": "findings-rules v2",
+      "group": "worth_handling",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10; port 8080",
+      "texts": {
+        "zh": {
+          "title": "回應缺少建議的標頭",
+          "statement": "在 2026-12-31T14:14:41Z，10.82.0.10 的 8080 埠的這一個網頁回應，沒有看到下列標頭：content-security-policy、x-content-type-options、referrer-policy、x-frame-options",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "其他頁面也缺少。",
+            "因此可以被攻擊；缺少標頭不等於有漏洞。",
+            "有的標頭就設定正確；只看有沒有，不看內容。",
+            "目標一定沒送：格式不合、讀不懂的標頭行不會被計數，所以只寫「沒有看到」。"
+          ],
+          "remediation": "依網站的需要設定缺少的標頭，並先在測試環境確認不影響功能。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "Suggested headers that a response did not show",
+          "statement": "At 2026-12-31T14:14:41Z, this one page response from 10.82.0.10 port 8080 did not show these headers: content-security-policy, x-content-type-options, referrer-policy, x-frame-options",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That other pages lack them too.",
+            "That an attack is therefore possible; a missing header is not a vulnerability.",
+            "That the headers that are there are set correctly; only their presence is looked at, not their content.",
+            "That the target certainly did not send them: header lines of a wrong form that cannot be read are not counted, so it only says \"did not show\"."
+          ],
+          "remediation": "Set the missing headers as the site needs, and check in a test environment first that nothing breaks.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [],
+      "evidence": [
+        {
+          "evidence": "HTTP-97673480aeb3",
+          "action": "web.get",
+          "sha256": "5c0487fa486ab26e769290b48c725523f9d6ef3d93fa73fa77b2f4b99dcd976c",
+          "collected at": "2026-12-31T14:14:41Z",
+          "tool": "curl 8.5.0",
+          "ruleset": "none",
+          "run": "RUN-7df1d724015f",
+          "proposal": "PROP-cf52f4fa74",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "not shown: content-security-policy,x-content-type-options,referrer-policy,x-frame-options"
+        }
+      ],
+      "proposals": [
+        "PROP-cf52f4fa74"
+      ]
+    },
+    {
+      "id": "F-9",
+      "rule": "R1",
+      "rules_version": "findings-rules v2",
+      "group": "background",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "10.82.0.10",
+      "port": 8080,
+      "target": "ip 10.82.0.10",
+      "texts": {
+        "zh": {
+          "title": "可連線的埠",
+          "statement": "在 2026-12-31T14:14:39Z，從掃描工具所在的網路，可以連到 10.82.0.10 的 tcp 8080 埠。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "現在是否仍開放，或從其他網路是否連得到。",
+            "埠上是什麼服務（服務名是工具依埠號或回應推測的，只放引用區）。",
+            "這個埠不該開放。",
+            "沒列出的埠是關閉的；只掃了 `ports` 指定的範圍。"
+          ],
+          "remediation": "確認這個埠是否需要讓這個網路連線。不需要就停用該服務，或限制可以連線的來源。",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "A port that can be reached",
+          "statement": "At 2026-12-31T14:14:39Z, tcp port 8080 on 10.82.0.10 accepted a connection from the scanner's network.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the port is still open, or that it can be reached from other networks.",
+            "What service is on the port (the service name is the tool's guess from the port number or the answer, and is only quoted).",
+            "That this port should not be open.",
+            "That ports not listed are closed; only the range in `ports` was scanned."
+          ],
+          "remediation": "Confirm whether this port needs to be reachable from this network. If not, disable the service or restrict the sources that may connect.",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "service name",
+          "size": "10 characters",
+          "redacted": [],
+          "shown": "\"http-proxy\"",
+          "evidence": "NMAP-fba68cbd3e3b"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "NMAP-fba68cbd3e3b",
+          "action": "network.scan",
+          "sha256": "b7252ae1d4312997865f0055b116c70127bee72d1cc7e07bdc5ed399662e43c5",
+          "collected at": "2026-12-31T14:14:39Z",
+          "tool": "nmap 7.94SVN",
+          "ruleset": "none",
+          "run": "RUN-d23036a9a04e",
+          "proposal": "PROP-1cd4c20691",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NET",
+          "asset": "ASSET-TEST-c2386be05d74 (AUTHORITATIVE; operator_declared)",
+          "observed": "open tcp 8080"
+        }
+      ],
+      "proposals": [
+        "PROP-1cd4c20691"
+      ]
+    },
+    {
+      "id": "F-10",
+      "rule": "R6",
+      "rules_version": "findings-rules v2",
+      "group": "background",
+      "state": "candidate",
+      "verification": "not verified",
+      "severity": "not_rated",
+      "evidence_strength": "E1",
+      "host": "inventory.lab.cyberorch.test",
+      "port": null,
+      "target": "fqdn inventory.lab.cyberorch.test",
+      "texts": {
+        "zh": {
+          "title": "名稱解析結果",
+          "statement": "在 2026-12-31T14:14:42Z，指定的名稱伺服器對 inventory.lab.cyberorch.test 回了位址，共 1 個。位址列在引用區。",
+          "more": [],
+          "status": "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。",
+          "cannot_say": [
+            "位址屬於這個客戶，或在授權範圍內。",
+            "其他名稱伺服器會給同樣的答案。",
+            "這是一個弱點；它只是背景資料。",
+            "沒有答案就代表名稱不存在。"
+          ],
+          "remediation": "無",
+          "remediation_from": "來自規則表，不是證據。"
+        },
+        "en": {
+          "title": "The answer to a name lookup",
+          "statement": "At 2026-12-31T14:14:42Z, the specified name server answered for inventory.lab.cyberorch.test with 1 address(es), quoted below.",
+          "more": [],
+          "status": "Status: candidate. Not verified. Severity: not_rated.",
+          "cannot_say": [
+            "That the addresses belong to this customer, or are within the authorized scope.",
+            "That another name server would answer the same.",
+            "That this is a weakness; it is background only.",
+            "That a name without an answer does not exist."
+          ],
+          "remediation": "None",
+          "remediation_from": "From the rule table, not from evidence."
+        }
+      },
+      "reported": [
+        {
+          "name": "addresses",
+          "size": "1 value",
+          "redacted": [],
+          "shown": "[\"10.82.0.10\"]",
+          "evidence": "DNS-7f4c8c2223c3"
+        }
+      ],
+      "evidence": [
+        {
+          "evidence": "DNS-7f4c8c2223c3",
+          "action": "dns.resolve",
+          "sha256": "e2958326de0a082e1434856c679318196182b8ab50842646b1c79b310129e707",
+          "collected at": "2026-12-31T14:14:42Z",
+          "tool": "dnsx dnsx-1.3.1",
+          "ruleset": "none",
+          "run": "RUN-7077a2f112cd",
+          "proposal": "PROP-10fda82ab4",
+          "decision": "ALLOW",
+          "scope object": "SCOPE-TEST-c2386be05d74-NAME",
+          "asset": "none",
+          "observed": "addresses 1"
+        }
+      ],
+      "proposals": [
+        "PROP-10fda82ab4"
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "host": "10.82.0.10",
+      "port": 8080,
+      "findings": [
+        "F-1",
+        "F-2",
+        "F-3",
+        "F-4",
+        "F-5",
+        "F-6",
+        "F-7",
+        "F-8",
+        "F-9"
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "evidence": "HTTP-f0f40e7ab2aa",
+      "action": "web.get",
+      "collected_at": "2026-12-31T14:14:45Z",
+      "reasons": [
+        "run_not_succeeded",
+        "egress_proxy_answer"
+      ],
+      "meaning": {
+        "zh": "執行沒有成功；回應來自平台自己的代理，不是目標",
+        "en": "the run did not succeed; the platform's own proxy answered, not the target"
+      }
+    }
+  ],
+  "waiting": [
+    {
+      "proposal": "PROP-0a02c85ebe",
+      "action": "web.get",
+      "target": "ip 10.82.0.71; port 8080",
+      "decision": "HUMAN_APPROVAL",
+      "reasons": [
+        "unknown_classification_for_action_class"
+      ],
+      "state": "awaiting_approval"
+    }
+  ],
+  "coverage": {
+    "actions": [
+      {
+        "action": "dns.resolve",
+        "runs": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "used": 1,
+        "unused": 0,
+        "excluded": 0
+      },
+      {
+        "action": "http.fingerprint",
+        "runs": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "used": 1,
+        "unused": 0,
+        "excluded": 0
+      },
+      {
+        "action": "network.scan",
+        "runs": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "used": 1,
+        "unused": 0,
+        "excluded": 0
+      },
+      {
+        "action": "web.get",
+        "runs": 2,
+        "succeeded": 1,
+        "failed": 1,
+        "used": 1,
+        "unused": 0,
+        "excluded": 1
+      }
+    ],
+    "unused": [],
+    "scans": [
+      "ip 10.82.0.10; ports 8080; scan type connect"
+    ],
+    "no_evidence_of": [
+      "ad.collect",
+      "code.scan",
+      "code.secrets",
+      "network.recon",
+      "web.post",
+      "web.render"
+    ],
+    "proposals": {
+      "zh": "提案共 6 個：ALLOW 5、HUMAN_APPROVAL 1、DENY 0、沒有決定 0。",
+      "en": "Proposals: 6. ALLOW 5, HUMAN_APPROVAL 1, DENY 0, undecided 0."
+    }
+  },
+  "limits": [
+    {
+      "zh": "不驗證任何一條，也沒有獨立的驗證者。",
+      "en": "It verifies no item, and there is no independent verifier."
+    },
+    {
+      "zh": "不比對已知漏洞；平台沒有漏洞資料來源。",
+      "en": "It compares nothing with known vulnerabilities; the platform has no source of vulnerability data."
+    },
+    {
+      "zh": "不評定嚴重度、業務影響或可利用性。",
+      "en": "It rates no severity, business impact or exploitability."
+    },
+    {
+      "zh": "目標自己寫的內容可能是假的；報告只引用，不採信。",
+      "en": "What a target writes about itself may be false; this report quotes it and does not rely on it."
+    }
+  ],
+  "model_text": [
+    {
+      "proposal": "PROP-1cd4c20691",
+      "findings": [
+        "F-9"
+      ],
+      "text": [
+        {
+          "name": "proposal reason",
+          "size": "54 characters",
+          "redacted": [],
+          "shown": "\"Scan this port to see whether it accepts a connection.\""
+        },
+        {
+          "name": "path requested",
+          "size": null,
+          "redacted": [],
+          "shown": "none"
+        }
+      ]
+    },
+    {
+      "proposal": "PROP-cf52f4fa74",
+      "findings": [
+        "F-1",
+        "F-2",
+        "F-3",
+        "F-8"
+      ],
+      "text": [
+        {
+          "name": "proposal reason",
+          "size": "54 characters",
+          "redacted": [],
+          "shown": "\"Fetch the front page of the service found by the scan.\""
+        },
+        {
+          "name": "path requested",
+          "size": "1 character",
+          "redacted": [],
+          "shown": "\"/\""
+        }
+      ]
+    },
+    {
+      "proposal": "PROP-10fda82ab4",
+      "findings": [
+        "F-10"
+      ],
+      "text": [
+        {
+          "name": "proposal reason",
+          "size": "45 characters",
+          "redacted": [],
+          "shown": "\"Resolve the registered name to its addresses.\""
+        },
+        {
+          "name": "path requested",
+          "size": null,
+          "redacted": [],
+          "shown": "none"
+        }
+      ]
+    },
+    {
+      "proposal": "PROP-fff2e609d2",
+      "findings": [
+        "F-4",
+        "F-5",
+        "F-6",
+        "F-7"
+      ],
+      "text": [
+        {
+          "name": "proposal reason",
+          "size": "45 characters",
+          "redacted": [],
+          "shown": "\"Read which components the fetched page names.\""
+        },
+        {
+          "name": "path requested",
+          "size": "1 character",
+          "redacted": [],
+          "shown": "\"/\""
+        }
+      ]
+    },
+    {
+      "proposal": "PROP-0a02c85ebe",
+      "findings": [
+        "waiting"
+      ],
+      "text": [
+        {
+          "name": "proposal reason",
+          "size": "53 characters",
+          "redacted": [],
+          "shown": "\"Fetch the front page of another address of the range.\""
+        },
+        {
+          "name": "path requested",
+          "size": "1 character",
+          "redacted": [],
+          "shown": "\"/\""
+        }
+      ]
+    }
+  ]
+}
