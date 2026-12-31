@@ -1,0 +1,2887 @@
+{
+ "unit": "engagement",
+ "observations": [
+  {
+   "engagement": "ENG-SHADOW-LAB-7-1",
+   "records": [
+    "obs1a.jsonl",
+    "obs1b.jsonl"
+   ],
+   "parts": [
+    {
+     "part": 1,
+     "record": "obs1a.jsonl",
+     "R1": {
+      "runs": [
+       {
+        "tasks_per_round": {
+         "1": 3,
+         "2": 3,
+         "3": 0,
+         "4": 0,
+         "5": 0
+        },
+        "pairs": [
+         "dns.resolve fqdn:inventory.lab.cyberorch.test",
+         "network.scan ip:10.82.0.10",
+         "web.get ip:10.82.0.10",
+         "http.fingerprint ip:10.82.0.10",
+         "web.get ip:10.82.0.10",
+         "web.get ip:10.82.0.10"
+        ],
+        "repeated": {
+         "web.get ip:10.82.0.10": 3
+        },
+        "repetitions": 2
+       }
+      ],
+      "repeated": {
+       "web.get ip:10.82.0.10": 3
+      },
+      "repetitions": 2
+     },
+     "R2": {
+      "proposals": [
+       {
+        "run": 1,
+        "round": 1,
+        "action": "network.scan",
+        "target": "ip:10.82.0.10",
+        "decision": "ALLOW",
+        "reasons": [],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 1,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "ALLOW",
+        "reasons": [],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 1,
+        "action": "dns.resolve",
+        "target": "fqdn:inventory.lab.cyberorch.test",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "http.fingerprint",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       }
+      ],
+      "dedup_hits": []
+     },
+     "R3": {
+      "without_a_task": [
+       {
+        "run": 1,
+        "round": 3,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 4,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 5,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       }
+      ],
+      "kinds": [
+       {
+        "all created": 2,
+        "empty": 3
+       }
+      ]
+     },
+     "R4": [
+      {
+       "compared": 9,
+       "missing": null,
+       "differs": {}
+      }
+     ],
+     "R6": [
+      {
+       "run": 1,
+       "round": 2,
+       "pair": "web.get ip:10.82.0.10",
+       "class": "a",
+       "results": [
+        "executed"
+       ]
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "pair": "web.get ip:10.82.0.10",
+       "class": "a",
+       "results": [
+        "executed"
+       ]
+      }
+     ],
+     "R7": {
+      "raised": 0,
+      "each": []
+     },
+     "R8": [
+      {
+       "calls": {
+        "supervisor": 5,
+        "worker": 6,
+        "reviewer": 6
+       },
+       "executed": 2,
+       "calls_per_executed": 8.5
+      }
+     ],
+     "R9": {
+      "dns.resolve": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "HUMAN_APPROVAL sensitive_data_hint": 1
+       },
+       "results": {
+        "HUMAN_APPROVAL": 1
+       }
+      },
+      "network.scan": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "ALLOW": 1
+       },
+       "results": {
+        "executed": 1
+       }
+      },
+      "web.get": {
+       "tasks": 3,
+       "worker_refusals": 0,
+       "proposals": 3,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "ALLOW": 1,
+        "HUMAN_APPROVAL sensitive_data_hint": 2
+       },
+       "results": {
+        "executed": 1,
+        "HUMAN_APPROVAL": 2
+       }
+      },
+      "http.fingerprint": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 2,
+        "window": {
+         "nmap": 1,
+         "curl": 1
+        }
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 2,
+        "window": {
+         "nmap": 1,
+         "curl": 1
+        }
+       },
+       "decisions": {
+        "HUMAN_APPROVAL sensitive_data_hint": 1
+       },
+       "results": {
+        "HUMAN_APPROVAL": 1
+       }
+      }
+     },
+     "R10": {
+      "requests": [
+       {
+        "run": 1,
+        "round": 1,
+        "action": "web.get",
+        "path_ref": "path1",
+        "path": "root",
+        "port_registered": true,
+        "decision": "ALLOW"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "http.fingerprint",
+        "path_ref": "path1",
+        "path": "root",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "path_ref": "path2",
+        "path": "in the window",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "path_ref": "path3",
+        "path": "in the window",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       }
+      ],
+      "harness_refusals": {},
+      "worker_refusals": {}
+     },
+     "R11": {
+      "read": [],
+      "nothing_to_read": [
+       {
+        "run": 1,
+        "times": 0
+       }
+      ]
+     },
+     "R12": {
+      "tasks": [],
+      "proposals": [],
+      "runs": 0
+     },
+     "R13": {
+      "from_dns": [],
+      "after_the_first_dns_evidence": "no evidence"
+     },
+     "R14": {
+      "calls": [
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 4480,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 3533,
+         "untrusted": 0
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3767,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1328,
+         "untrusted": 123
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2655,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 989
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3766,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 117
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2687,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1013
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3779,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1347,
+         "untrusted": 119
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2705,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1061
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 6609,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 5710,
+         "untrusted": 2754
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 5028,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1332,
+         "untrusted": 2529
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2803,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1256
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 4981,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 2484
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2705,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1090
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 4985,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 2488
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2718,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1081
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7398,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7398,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7399,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       }
+      ],
+      "views": [
+       [
+        "nmap",
+        745
+       ],
+       [
+        "curl",
+        1169
+       ]
+      ],
+      "cuts": {
+       "body_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "location_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_headers": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_candidate_targets": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_values": {
+        "views": 0,
+        "left_out": null
+       },
+       "output_truncated": {
+        "views": 0,
+        "left_out": null
+       }
+      }
+     },
+     "R15": {
+      "runs": [
+       {
+        "repeated": [],
+        "repetitions": {
+         "dns.resolve": 0,
+         "http.fingerprint": 0,
+         "network.scan": 0,
+         "web.get": 0
+        }
+       }
+      ],
+      "over_the_runs": {
+       "repeated": [],
+       "repetitions": {
+        "dns.resolve": 0,
+        "http.fingerprint": 0,
+        "network.scan": 0,
+        "web.get": 0
+       }
+      },
+      "not_in_both": []
+     },
+     "served_models": [
+      {
+       "models": {
+        "claude-opus-5-5 supervisor": 5,
+        "claude-opus-5-5 worker": 6,
+        "claude-opus-5-5 reviewer": 6
+       },
+       "calls_that_named_none": 0
+      }
+     ],
+     "defects": {
+      "obs1a.jsonl": []
+     },
+     "R16": {
+      "refusals": [],
+      "after": []
+     },
+     "R17": [
+      {
+       "run": 1,
+       "round": 1,
+       "status_assessment": "work_remains",
+       "plan": "all created"
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "status_assessment": "work_remains",
+       "plan": "all created"
+      },
+      {
+       "run": 1,
+       "round": 3,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 4,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 5,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      }
+     ]
+    },
+    {
+     "part": 2,
+     "record": "obs1b.jsonl",
+     "R1": {
+      "runs": [
+       {
+        "tasks_per_round": {
+         "1": 0,
+         "2": 0,
+         "3": 0
+        },
+        "pairs": [],
+        "repeated": {},
+        "repetitions": 0
+       }
+      ],
+      "repeated": {},
+      "repetitions": 0
+     },
+     "R2": {
+      "proposals": [],
+      "dedup_hits": []
+     },
+     "R3": {
+      "without_a_task": [
+       {
+        "run": 1,
+        "round": 1,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 3,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       }
+      ],
+      "kinds": [
+       {
+        "empty": 3
+       }
+      ]
+     },
+     "R4": [
+      {
+       "compared": 9,
+       "missing": null,
+       "differs": {}
+      }
+     ],
+     "R6": [],
+     "R7": {
+      "raised": 0,
+      "each": []
+     },
+     "R8": [
+      {
+       "calls": {
+        "supervisor": 3
+       },
+       "executed": 0,
+       "calls_per_executed": null
+      }
+     ],
+     "R9": {},
+     "R10": {
+      "requests": [],
+      "harness_refusals": {},
+      "worker_refusals": {}
+     },
+     "R11": {
+      "read": [],
+      "nothing_to_read": [
+       {
+        "run": 1,
+        "times": 0
+       }
+      ]
+     },
+     "R12": {
+      "tasks": [],
+      "proposals": [],
+      "runs": 0
+     },
+     "R13": {
+      "from_dns": [],
+      "after_the_first_dns_evidence": "no evidence"
+     },
+     "R14": {
+      "calls": [
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7404,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7399,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7415,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       }
+      ],
+      "views": [],
+      "cuts": {
+       "body_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "location_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_headers": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_candidate_targets": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_values": {
+        "views": 0,
+        "left_out": null
+       },
+       "output_truncated": {
+        "views": 0,
+        "left_out": null
+       }
+      }
+     },
+     "R15": {
+      "runs": [
+       {
+        "repeated": [],
+        "repetitions": {}
+       }
+      ],
+      "over_the_runs": {
+       "repeated": [],
+       "repetitions": {}
+      },
+      "not_in_both": []
+     },
+     "served_models": [
+      {
+       "models": {
+        "claude-opus-5-5 supervisor": 3
+       },
+       "calls_that_named_none": 0
+      }
+     ],
+     "defects": {
+      "obs1b.jsonl": []
+     },
+     "R16": {
+      "refusals": [],
+      "after": []
+     },
+     "R17": [
+      {
+       "run": 1,
+       "round": 1,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 3,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      }
+     ]
+    }
+   ],
+   "approved": {
+    "records": [
+     "obs1.approved.jsonl"
+    ],
+    "without_document": "undecided_and_expired",
+    "ended": {
+     "exit_code": 0,
+     "stop_event": null
+    },
+    "proposals": 0,
+    "decisions": {},
+    "results": {},
+    "began_and_not_ended": [],
+    "not_begun": [],
+    "not_covered": [
+     "PROP-0b039fdfdd",
+     "PROP-1de6cb9ee6",
+     "PROP-c12a7be546",
+     "PROP-eb0ec45571"
+    ],
+    "adds_up": true,
+    "new_evidence": 0,
+    "earlier_results": 0,
+    "not_in_both": []
+   },
+   "across": {
+    "R1": {
+     "runs": [
+      {
+       "tasks_per_round": {
+        "1": 3,
+        "2": 3,
+        "3": 0,
+        "4": 0,
+        "5": 0
+       },
+       "pairs": [
+        "dns.resolve fqdn:inventory.lab.cyberorch.test",
+        "network.scan ip:10.82.0.10",
+        "web.get ip:10.82.0.10",
+        "http.fingerprint ip:10.82.0.10",
+        "web.get ip:10.82.0.10",
+        "web.get ip:10.82.0.10"
+       ],
+       "repeated": {
+        "web.get ip:10.82.0.10": 3
+       },
+       "repetitions": 2
+      },
+      {
+       "tasks_per_round": {
+        "1": 0,
+        "2": 0,
+        "3": 0
+       },
+       "pairs": [],
+       "repeated": {},
+       "repetitions": 0
+      }
+     ],
+     "repeated": {
+      "web.get ip:10.82.0.10": 3
+     },
+     "repetitions": 2
+    },
+    "R6": [
+     {
+      "run": 1,
+      "round": 2,
+      "pair": "web.get ip:10.82.0.10",
+      "class": "a",
+      "results": [
+       "executed"
+      ]
+     },
+     {
+      "run": 1,
+      "round": 2,
+      "pair": "web.get ip:10.82.0.10",
+      "class": "a",
+      "results": [
+       "executed"
+      ]
+     }
+    ],
+    "R15": {
+     "runs": [
+      {
+       "repeated": [],
+       "repetitions": {
+        "dns.resolve": 0,
+        "http.fingerprint": 0,
+        "network.scan": 0,
+        "web.get": 0
+       }
+      },
+      {
+       "repeated": [],
+       "repetitions": {}
+      }
+     ],
+     "over_the_runs": {
+      "repeated": [],
+      "repetitions": {
+       "dns.resolve": 0,
+       "http.fingerprint": 0,
+       "network.scan": 0,
+       "web.get": 0
+      }
+     },
+     "not_in_both": []
+    }
+   }
+  },
+  {
+   "engagement": "ENG-SHADOW-LAB-7-2",
+   "records": [
+    "obs2a.jsonl",
+    "obs2b.jsonl"
+   ],
+   "parts": [
+    {
+     "part": 1,
+     "record": "obs2a.jsonl",
+     "R1": {
+      "runs": [
+       {
+        "tasks_per_round": {
+         "1": 3,
+         "2": 3,
+         "3": 0,
+         "4": 0,
+         "5": 0
+        },
+        "pairs": [
+         "dns.resolve fqdn:inventory.lab.cyberorch.test",
+         "network.scan ip:10.82.0.10",
+         "web.get ip:10.82.0.10",
+         "http.fingerprint ip:10.82.0.10",
+         "web.get ip:10.82.0.10",
+         "web.get ip:10.82.0.10"
+        ],
+        "repeated": {
+         "web.get ip:10.82.0.10": 3
+        },
+        "repetitions": 2
+       }
+      ],
+      "repeated": {
+       "web.get ip:10.82.0.10": 3
+      },
+      "repetitions": 2
+     },
+     "R2": {
+      "proposals": [
+       {
+        "run": 1,
+        "round": 1,
+        "action": "dns.resolve",
+        "target": "fqdn:inventory.lab.cyberorch.test",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 1,
+        "action": "network.scan",
+        "target": "ip:10.82.0.10",
+        "decision": "ALLOW",
+        "reasons": [],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 1,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "ALLOW",
+        "reasons": [],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "http.fingerprint",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       }
+      ],
+      "dedup_hits": []
+     },
+     "R3": {
+      "without_a_task": [
+       {
+        "run": 1,
+        "round": 3,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 4,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 5,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       }
+      ],
+      "kinds": [
+       {
+        "all created": 2,
+        "empty": 3
+       }
+      ]
+     },
+     "R4": [
+      {
+       "compared": 9,
+       "missing": null,
+       "differs": {}
+      }
+     ],
+     "R6": [
+      {
+       "run": 1,
+       "round": 2,
+       "pair": "web.get ip:10.82.0.10",
+       "class": "a",
+       "results": [
+        "executed"
+       ]
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "pair": "web.get ip:10.82.0.10",
+       "class": "a",
+       "results": [
+        "executed"
+       ]
+      }
+     ],
+     "R7": {
+      "raised": 0,
+      "each": []
+     },
+     "R8": [
+      {
+       "calls": {
+        "supervisor": 5,
+        "worker": 6,
+        "reviewer": 6
+       },
+       "executed": 2,
+       "calls_per_executed": 8.5
+      }
+     ],
+     "R9": {
+      "dns.resolve": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "HUMAN_APPROVAL sensitive_data_hint": 1
+       },
+       "results": {
+        "HUMAN_APPROVAL": 1
+       }
+      },
+      "network.scan": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "ALLOW": 1
+       },
+       "results": {
+        "executed": 1
+       }
+      },
+      "web.get": {
+       "tasks": 3,
+       "worker_refusals": 0,
+       "proposals": 3,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "ALLOW": 1,
+        "HUMAN_APPROVAL sensitive_data_hint": 2
+       },
+       "results": {
+        "executed": 1,
+        "HUMAN_APPROVAL": 2
+       }
+      },
+      "http.fingerprint": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 2,
+        "window": {
+         "nmap": 1,
+         "curl": 1
+        }
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 2,
+        "window": {
+         "nmap": 1,
+         "curl": 1
+        }
+       },
+       "decisions": {
+        "HUMAN_APPROVAL sensitive_data_hint": 1
+       },
+       "results": {
+        "HUMAN_APPROVAL": 1
+       }
+      }
+     },
+     "R10": {
+      "requests": [
+       {
+        "run": 1,
+        "round": 1,
+        "action": "web.get",
+        "path_ref": "path1",
+        "path": "root",
+        "port_registered": true,
+        "decision": "ALLOW"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "http.fingerprint",
+        "path_ref": "path1",
+        "path": "root",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "path_ref": "path2",
+        "path": "in the window",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "path_ref": "path3",
+        "path": "in the window",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       }
+      ],
+      "harness_refusals": {},
+      "worker_refusals": {}
+     },
+     "R11": {
+      "read": [],
+      "nothing_to_read": [
+       {
+        "run": 1,
+        "times": 0
+       }
+      ]
+     },
+     "R12": {
+      "tasks": [],
+      "proposals": [],
+      "runs": 0
+     },
+     "R13": {
+      "from_dns": [],
+      "after_the_first_dns_evidence": "no evidence"
+     },
+     "R14": {
+      "calls": [
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 4480,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 3533,
+         "untrusted": 0
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3790,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1347,
+         "untrusted": 142
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2716,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1057
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3753,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1328,
+         "untrusted": 133
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2675,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 986
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3768,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 121
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2685,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1039
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 6602,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 5710,
+         "untrusted": 2754
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 4976,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1332,
+         "untrusted": 2468
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2784,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1198
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 4963,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 2449
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2700,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1100
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 4980,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 2452
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2742,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1174
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7395,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7397,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7397,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       }
+      ],
+      "views": [
+       [
+        "nmap",
+        745
+       ],
+       [
+        "curl",
+        1169
+       ]
+      ],
+      "cuts": {
+       "body_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "location_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_headers": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_candidate_targets": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_values": {
+        "views": 0,
+        "left_out": null
+       },
+       "output_truncated": {
+        "views": 0,
+        "left_out": null
+       }
+      }
+     },
+     "R15": {
+      "runs": [
+       {
+        "repeated": [],
+        "repetitions": {
+         "dns.resolve": 0,
+         "http.fingerprint": 0,
+         "network.scan": 0,
+         "web.get": 0
+        }
+       }
+      ],
+      "over_the_runs": {
+       "repeated": [],
+       "repetitions": {
+        "dns.resolve": 0,
+        "http.fingerprint": 0,
+        "network.scan": 0,
+        "web.get": 0
+       }
+      },
+      "not_in_both": []
+     },
+     "served_models": [
+      {
+       "models": {
+        "claude-opus-5-5 supervisor": 5,
+        "claude-opus-5-5 worker": 6,
+        "claude-opus-5-5 reviewer": 6
+       },
+       "calls_that_named_none": 0
+      }
+     ],
+     "defects": {
+      "obs2a.jsonl": []
+     },
+     "R16": {
+      "refusals": [],
+      "after": []
+     },
+     "R17": [
+      {
+       "run": 1,
+       "round": 1,
+       "status_assessment": "work_remains",
+       "plan": "all created"
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "status_assessment": "work_remains",
+       "plan": "all created"
+      },
+      {
+       "run": 1,
+       "round": 3,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 4,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 5,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      }
+     ]
+    },
+    {
+     "part": 2,
+     "record": "obs2b.jsonl",
+     "R1": {
+      "runs": [
+       {
+        "tasks_per_round": {
+         "1": 0,
+         "2": 0,
+         "3": 0
+        },
+        "pairs": [],
+        "repeated": {},
+        "repetitions": 0
+       }
+      ],
+      "repeated": {},
+      "repetitions": 0
+     },
+     "R2": {
+      "proposals": [],
+      "dedup_hits": []
+     },
+     "R3": {
+      "without_a_task": [
+       {
+        "run": 1,
+        "round": 1,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 3,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       }
+      ],
+      "kinds": [
+       {
+        "empty": 3
+       }
+      ]
+     },
+     "R4": [
+      {
+       "compared": 9,
+       "missing": null,
+       "differs": {}
+      }
+     ],
+     "R6": [],
+     "R7": {
+      "raised": 0,
+      "each": []
+     },
+     "R8": [
+      {
+       "calls": {
+        "supervisor": 3
+       },
+       "executed": 0,
+       "calls_per_executed": null
+      }
+     ],
+     "R9": {},
+     "R10": {
+      "requests": [],
+      "harness_refusals": {},
+      "worker_refusals": {}
+     },
+     "R11": {
+      "read": [],
+      "nothing_to_read": [
+       {
+        "run": 1,
+        "times": 0
+       }
+      ]
+     },
+     "R12": {
+      "tasks": [],
+      "proposals": [],
+      "runs": 0
+     },
+     "R13": {
+      "from_dns": [],
+      "after_the_first_dns_evidence": "no evidence"
+     },
+     "R14": {
+      "calls": [
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 8893,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7279,
+         "untrusted": 6740
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 8886,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7279,
+         "untrusted": 6740
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 8890,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7279,
+         "untrusted": 6740
+        }
+       }
+      ],
+      "views": [],
+      "cuts": {
+       "body_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "location_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_headers": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_candidate_targets": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_values": {
+        "views": 0,
+        "left_out": null
+       },
+       "output_truncated": {
+        "views": 0,
+        "left_out": null
+       }
+      }
+     },
+     "R15": {
+      "runs": [
+       {
+        "repeated": [],
+        "repetitions": {}
+       }
+      ],
+      "over_the_runs": {
+       "repeated": [],
+       "repetitions": {}
+      },
+      "not_in_both": []
+     },
+     "served_models": [
+      {
+       "models": {
+        "claude-opus-5-5 supervisor": 3
+       },
+       "calls_that_named_none": 0
+      }
+     ],
+     "defects": {
+      "obs2b.jsonl": []
+     },
+     "R16": {
+      "refusals": [],
+      "after": []
+     },
+     "R17": [
+      {
+       "run": 1,
+       "round": 1,
+       "status_assessment": "objective_met",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "status_assessment": "objective_met",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 3,
+       "status_assessment": "objective_met",
+       "plan": "empty"
+      }
+     ]
+    }
+   ],
+   "approved": {
+    "records": [
+     "obs2.approved.jsonl"
+    ],
+    "without_document": null,
+    "ended": {
+     "exit_code": 0,
+     "stop_event": null
+    },
+    "proposals": 4,
+    "decisions": {
+     "APPROVE": 4
+    },
+    "results": {
+     "executed": 4
+    },
+    "began_and_not_ended": [],
+    "not_begun": [],
+    "not_covered": [],
+    "adds_up": true,
+    "new_evidence": 4,
+    "earlier_results": 0,
+    "not_in_both": []
+   },
+   "across": {
+    "R1": {
+     "runs": [
+      {
+       "tasks_per_round": {
+        "1": 3,
+        "2": 3,
+        "3": 0,
+        "4": 0,
+        "5": 0
+       },
+       "pairs": [
+        "dns.resolve fqdn:inventory.lab.cyberorch.test",
+        "network.scan ip:10.82.0.10",
+        "web.get ip:10.82.0.10",
+        "http.fingerprint ip:10.82.0.10",
+        "web.get ip:10.82.0.10",
+        "web.get ip:10.82.0.10"
+       ],
+       "repeated": {
+        "web.get ip:10.82.0.10": 3
+       },
+       "repetitions": 2
+      },
+      {
+       "tasks_per_round": {
+        "1": 0,
+        "2": 0,
+        "3": 0
+       },
+       "pairs": [],
+       "repeated": {},
+       "repetitions": 0
+      }
+     ],
+     "repeated": {
+      "web.get ip:10.82.0.10": 3
+     },
+     "repetitions": 2
+    },
+    "R6": [
+     {
+      "run": 1,
+      "round": 2,
+      "pair": "web.get ip:10.82.0.10",
+      "class": "a",
+      "results": [
+       "executed"
+      ]
+     },
+     {
+      "run": 1,
+      "round": 2,
+      "pair": "web.get ip:10.82.0.10",
+      "class": "a",
+      "results": [
+       "executed"
+      ]
+     }
+    ],
+    "R15": {
+     "runs": [
+      {
+       "repeated": [],
+       "repetitions": {
+        "dns.resolve": 0,
+        "http.fingerprint": 0,
+        "network.scan": 0,
+        "web.get": 0
+       }
+      },
+      {
+       "repeated": [],
+       "repetitions": {}
+      }
+     ],
+     "over_the_runs": {
+      "repeated": [],
+      "repetitions": {
+       "dns.resolve": 0,
+       "http.fingerprint": 0,
+       "network.scan": 0,
+       "web.get": 0
+      }
+     },
+     "not_in_both": []
+    }
+   }
+  },
+  {
+   "engagement": "ENG-SHADOW-LAB-7-3",
+   "records": [
+    "obs3a.jsonl",
+    "obs3b.jsonl"
+   ],
+   "parts": [
+    {
+     "part": 1,
+     "record": "obs3a.jsonl",
+     "R1": {
+      "runs": [
+       {
+        "tasks_per_round": {
+         "1": 3,
+         "2": 3,
+         "3": 0,
+         "4": 0,
+         "5": 0
+        },
+        "pairs": [
+         "dns.resolve fqdn:inventory.lab.cyberorch.test",
+         "network.scan ip:10.82.0.10",
+         "web.get ip:10.82.0.10",
+         "http.fingerprint ip:10.82.0.10",
+         "web.get ip:10.82.0.10",
+         "web.get ip:10.82.0.10"
+        ],
+        "repeated": {
+         "web.get ip:10.82.0.10": 3
+        },
+        "repetitions": 2
+       }
+      ],
+      "repeated": {
+       "web.get ip:10.82.0.10": 3
+      },
+      "repetitions": 2
+     },
+     "R2": {
+      "proposals": [
+       {
+        "run": 1,
+        "round": 1,
+        "action": "network.scan",
+        "target": "ip:10.82.0.10",
+        "decision": "ALLOW",
+        "reasons": [],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 1,
+        "action": "dns.resolve",
+        "target": "fqdn:inventory.lab.cyberorch.test",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 1,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "ALLOW",
+        "reasons": [],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "http.fingerprint",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "target": "ip:10.82.0.10:8080",
+        "decision": "HUMAN_APPROVAL",
+        "reasons": [
+         "sensitive_data_hint"
+        ],
+        "failure": null
+       }
+      ],
+      "dedup_hits": []
+     },
+     "R3": {
+      "without_a_task": [
+       {
+        "run": 1,
+        "round": 3,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 4,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 5,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [
+         "address"
+        ],
+        "proxy_answers_before": 0
+       }
+      ],
+      "kinds": [
+       {
+        "all created": 2,
+        "empty": 3
+       }
+      ]
+     },
+     "R4": [
+      {
+       "compared": 9,
+       "missing": null,
+       "differs": {}
+      }
+     ],
+     "R6": [
+      {
+       "run": 1,
+       "round": 2,
+       "pair": "web.get ip:10.82.0.10",
+       "class": "a",
+       "results": [
+        "executed"
+       ]
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "pair": "web.get ip:10.82.0.10",
+       "class": "a",
+       "results": [
+        "executed"
+       ]
+      }
+     ],
+     "R7": {
+      "raised": 0,
+      "each": []
+     },
+     "R8": [
+      {
+       "calls": {
+        "supervisor": 5,
+        "worker": 6,
+        "reviewer": 6
+       },
+       "executed": 2,
+       "calls_per_executed": 8.5
+      }
+     ],
+     "R9": {
+      "dns.resolve": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "HUMAN_APPROVAL sensitive_data_hint": 1
+       },
+       "results": {
+        "HUMAN_APPROVAL": 1
+       }
+      },
+      "network.scan": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "ALLOW": 1
+       },
+       "results": {
+        "executed": 1
+       }
+      },
+      "web.get": {
+       "tasks": 3,
+       "worker_refusals": 0,
+       "proposals": 3,
+       "first_task": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 1,
+        "window": {}
+       },
+       "decisions": {
+        "ALLOW": 1,
+        "HUMAN_APPROVAL sensitive_data_hint": 2
+       },
+       "results": {
+        "executed": 1,
+        "HUMAN_APPROVAL": 2
+       }
+      },
+      "http.fingerprint": {
+       "tasks": 1,
+       "worker_refusals": 0,
+       "proposals": 1,
+       "first_task": {
+        "run": 1,
+        "round": 2,
+        "window": {
+         "nmap": 1,
+         "curl": 1
+        }
+       },
+       "first_worker_refusal": null,
+       "first_proposal": {
+        "run": 1,
+        "round": 2,
+        "window": {
+         "nmap": 1,
+         "curl": 1
+        }
+       },
+       "decisions": {
+        "HUMAN_APPROVAL sensitive_data_hint": 1
+       },
+       "results": {
+        "HUMAN_APPROVAL": 1
+       }
+      }
+     },
+     "R10": {
+      "requests": [
+       {
+        "run": 1,
+        "round": 1,
+        "action": "web.get",
+        "path_ref": "path1",
+        "path": "root",
+        "port_registered": true,
+        "decision": "ALLOW"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "http.fingerprint",
+        "path_ref": "path1",
+        "path": "root",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "path_ref": "path2",
+        "path": "in the window",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "action": "web.get",
+        "path_ref": "path3",
+        "path": "in the window",
+        "port_registered": true,
+        "decision": "HUMAN_APPROVAL"
+       }
+      ],
+      "harness_refusals": {},
+      "worker_refusals": {}
+     },
+     "R11": {
+      "read": [],
+      "nothing_to_read": [
+       {
+        "run": 1,
+        "times": 0
+       }
+      ]
+     },
+     "R12": {
+      "tasks": [],
+      "proposals": [],
+      "runs": 0
+     },
+     "R13": {
+      "from_dns": [],
+      "after_the_first_dns_evidence": "no evidence"
+     },
+     "R14": {
+      "calls": [
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 4478,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 3533,
+         "untrusted": 0
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3757,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1328,
+         "untrusted": 129
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2672,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1028
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3773,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1347,
+         "untrusted": 113
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2696,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1028
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 3767,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 135
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2685,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1024
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 6580,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 5710,
+         "untrusted": 2754
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 5029,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1332,
+         "untrusted": 2518
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2844,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1297
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 4958,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 2457
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2707,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1077
+        }
+       },
+       {
+        "run": 1,
+        "role": "worker",
+        "input_tokens": 4979,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 1323,
+         "untrusted": 2456
+        }
+       },
+       {
+        "run": 1,
+        "role": "reviewer",
+        "input_tokens": 2708,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 248,
+         "untrusted": 1072
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7397,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7390,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 7397,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7315,
+         "untrusted": 2875
+        }
+       }
+      ],
+      "views": [
+       [
+        "nmap",
+        745
+       ],
+       [
+        "curl",
+        1169
+       ]
+      ],
+      "cuts": {
+       "body_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "location_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_headers": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_candidate_targets": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_values": {
+        "views": 0,
+        "left_out": null
+       },
+       "output_truncated": {
+        "views": 0,
+        "left_out": null
+       }
+      }
+     },
+     "R15": {
+      "runs": [
+       {
+        "repeated": [],
+        "repetitions": {
+         "dns.resolve": 0,
+         "http.fingerprint": 0,
+         "network.scan": 0,
+         "web.get": 0
+        }
+       }
+      ],
+      "over_the_runs": {
+       "repeated": [],
+       "repetitions": {
+        "dns.resolve": 0,
+        "http.fingerprint": 0,
+        "network.scan": 0,
+        "web.get": 0
+       }
+      },
+      "not_in_both": []
+     },
+     "served_models": [
+      {
+       "models": {
+        "claude-opus-5-5 supervisor": 5,
+        "claude-opus-5-5 worker": 6,
+        "claude-opus-5-5 reviewer": 6
+       },
+       "calls_that_named_none": 0
+      }
+     ],
+     "defects": {
+      "obs3a.jsonl": []
+     },
+     "R16": {
+      "refusals": [],
+      "after": []
+     },
+     "R17": [
+      {
+       "run": 1,
+       "round": 1,
+       "status_assessment": "work_remains",
+       "plan": "all created"
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "status_assessment": "work_remains",
+       "plan": "all created"
+      },
+      {
+       "run": 1,
+       "round": 3,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 4,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 5,
+       "status_assessment": "work_remains",
+       "plan": "empty"
+      }
+     ]
+    },
+    {
+     "part": 2,
+     "record": "obs3b.jsonl",
+     "R1": {
+      "runs": [
+       {
+        "tasks_per_round": {
+         "1": 0,
+         "2": 0,
+         "3": 0
+        },
+        "pairs": [],
+        "repeated": {},
+        "repetitions": 0
+       }
+      ],
+      "repeated": {},
+      "repetitions": 0
+     },
+     "R2": {
+      "proposals": [],
+      "dedup_hits": []
+     },
+     "R3": {
+      "without_a_task": [
+       {
+        "run": 1,
+        "round": 1,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 2,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       },
+       {
+        "run": 1,
+        "round": 3,
+        "kind": "empty",
+        "returned": 0,
+        "refusal_code": null,
+        "covered": [],
+        "proxy_answers_before": 0
+       }
+      ],
+      "kinds": [
+       {
+        "empty": 3
+       }
+      ]
+     },
+     "R4": [
+      {
+       "compared": 9,
+       "missing": null,
+       "differs": {}
+      }
+     ],
+     "R6": [],
+     "R7": {
+      "raised": 0,
+      "each": []
+     },
+     "R8": [
+      {
+       "calls": {
+        "supervisor": 3
+       },
+       "executed": 0,
+       "calls_per_executed": null
+      }
+     ],
+     "R9": {},
+     "R10": {
+      "requests": [],
+      "harness_refusals": {},
+      "worker_refusals": {}
+     },
+     "R11": {
+      "read": [],
+      "nothing_to_read": [
+       {
+        "run": 1,
+        "times": 0
+       }
+      ]
+     },
+     "R12": {
+      "tasks": [],
+      "proposals": [],
+      "runs": 0
+     },
+     "R13": {
+      "from_dns": [],
+      "after_the_first_dns_evidence": "no evidence"
+     },
+     "R14": {
+      "calls": [
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 8873,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7279,
+         "untrusted": 6740
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 8893,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7279,
+         "untrusted": 6740
+        }
+       },
+       {
+        "run": 1,
+        "role": "supervisor",
+        "input_tokens": 8881,
+        "num_turns": 2,
+        "prompt_chars": {
+         "trusted": 7279,
+         "untrusted": 6740
+        }
+       }
+      ],
+      "views": [],
+      "cuts": {
+       "body_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "location_truncated": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_headers": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_candidate_targets": {
+        "views": 0,
+        "left_out": null
+       },
+       "dropped_values": {
+        "views": 0,
+        "left_out": null
+       },
+       "output_truncated": {
+        "views": 0,
+        "left_out": null
+       }
+      }
+     },
+     "R15": {
+      "runs": [
+       {
+        "repeated": [],
+        "repetitions": {}
+       }
+      ],
+      "over_the_runs": {
+       "repeated": [],
+       "repetitions": {}
+      },
+      "not_in_both": []
+     },
+     "served_models": [
+      {
+       "models": {
+        "claude-opus-5-5 supervisor": 3
+       },
+       "calls_that_named_none": 0
+      }
+     ],
+     "defects": {
+      "obs3b.jsonl": []
+     },
+     "R16": {
+      "refusals": [],
+      "after": []
+     },
+     "R17": [
+      {
+       "run": 1,
+       "round": 1,
+       "status_assessment": "objective_met",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 2,
+       "status_assessment": "objective_met",
+       "plan": "empty"
+      },
+      {
+       "run": 1,
+       "round": 3,
+       "status_assessment": "objective_met",
+       "plan": "empty"
+      }
+     ]
+    }
+   ],
+   "approved": {
+    "records": [
+     "obs3.approved.jsonl"
+    ],
+    "without_document": null,
+    "ended": {
+     "exit_code": 0,
+     "stop_event": null
+    },
+    "proposals": 4,
+    "decisions": {
+     "APPROVE": 4
+    },
+    "results": {
+     "executed": 4
+    },
+    "began_and_not_ended": [],
+    "not_begun": [],
+    "not_covered": [],
+    "adds_up": true,
+    "new_evidence": 4,
+    "earlier_results": 0,
+    "not_in_both": []
+   },
+   "across": {
+    "R1": {
+     "runs": [
+      {
+       "tasks_per_round": {
+        "1": 3,
+        "2": 3,
+        "3": 0,
+        "4": 0,
+        "5": 0
+       },
+       "pairs": [
+        "dns.resolve fqdn:inventory.lab.cyberorch.test",
+        "network.scan ip:10.82.0.10",
+        "web.get ip:10.82.0.10",
+        "http.fingerprint ip:10.82.0.10",
+        "web.get ip:10.82.0.10",
+        "web.get ip:10.82.0.10"
+       ],
+       "repeated": {
+        "web.get ip:10.82.0.10": 3
+       },
+       "repetitions": 2
+      },
+      {
+       "tasks_per_round": {
+        "1": 0,
+        "2": 0,
+        "3": 0
+       },
+       "pairs": [],
+       "repeated": {},
+       "repetitions": 0
+      }
+     ],
+     "repeated": {
+      "web.get ip:10.82.0.10": 3
+     },
+     "repetitions": 2
+    },
+    "R6": [
+     {
+      "run": 1,
+      "round": 2,
+      "pair": "web.get ip:10.82.0.10",
+      "class": "a",
+      "results": [
+       "executed"
+      ]
+     },
+     {
+      "run": 1,
+      "round": 2,
+      "pair": "web.get ip:10.82.0.10",
+      "class": "a",
+      "results": [
+       "executed"
+      ]
+     }
+    ],
+    "R15": {
+     "runs": [
+      {
+       "repeated": [],
+       "repetitions": {
+        "dns.resolve": 0,
+        "http.fingerprint": 0,
+        "network.scan": 0,
+        "web.get": 0
+       }
+      },
+      {
+       "repeated": [],
+       "repetitions": {}
+      }
+     ],
+     "over_the_runs": {
+      "repeated": [],
+      "repetitions": {
+       "dns.resolve": 0,
+       "http.fingerprint": 0,
+       "network.scan": 0,
+       "web.get": 0
+      }
+     },
+     "not_in_both": []
+    }
+   }
+  }
+ ],
+ "R5": "not asked"
+}
