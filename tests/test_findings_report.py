@@ -1,7 +1,8 @@
 """D69-REPORT: the findings report -- the gate, the rules, the sentences, the two files.
 
-The table is the pre-registered block below. The texts are those of ``docs/D69_REPORT_RULES.md``,
-which this file reads. Everything is made up for the test (``tests/report_support.py``): no run, no
+The table is the pre-registered block below. The texts are those of
+``docs/D69_REPORT_RULES_V2.md``, which this file reads (plan item 321; the first table's document is
+kept as it was). Everything is made up for the test (``tests/report_support.py``): no run, no
 container, no model, no host, and no data of a shadow.
 """
 
@@ -817,7 +818,7 @@ def test_B3_the_two_languages_have_the_same_facts(world):
 # -- the fixed texts -------------------------------------------------------------------------------
 
 def _document():
-    return (ROOT / "docs/D69_REPORT_RULES.md").read_text(encoding="utf-8")
+    return (ROOT / "docs/D69_REPORT_RULES_V2.md").read_text(encoding="utf-8")
 
 
 def test_T1_every_text_is_the_documents():
@@ -927,13 +928,15 @@ def test_V2_the_parts_of_one_item(world):
     rule = rules.RULES["R3"]
     item = body.split("### ")[1].split("\n## ")[0]
     assert item == "\n".join([
-        f"F-1 {rule.title['zh']}", "",
-        rule.statement["zh"].format(time="2027-01-02T01:01:00Z", host=HOST, port=8080), "",
+        rule.title["zh"], "",
+        "**F-1** " + rule.statement["zh"].format(
+            time="2027-01-02T01:01:00Z", host=HOST, port=8080), "",
         "狀態 candidate；未經驗證（not verified）；嚴重度未評定（not_rated）。", "",
         "目標或工具自報的值（未驗證）：", "", "```text",
         "--- REPORTED BY THE TARGET OR A TOOL, NOT VERIFIED",
         'header name (6 characters): "server"',
-        'header value (17 characters): "ExampleServer/1.0"', "```", "", "**這條不能說明：**", "",
+        'header value (17 characters): "ExampleServer/1.0"', "```", "",
+        "**這一節的項目不能說明：**", "",
         *(f"- {line}" for line in rule.cannot_say["zh"]), "",
         f"**修補方向**（來自規則表，不是證據。）{rule.remediation['zh']}", ""])
 
@@ -958,7 +961,8 @@ def test_V3_the_counts_the_groups_and_the_order(world):
     scan = next(one for one in report["coverage"]["actions"] if one["action"] == "network.scan")
     assert scan == {"action": "network.scan", "runs": 2, "succeeded": 1, "failed": 1, "used": 1,
                     "unused": 0, "excluded": 1}
-    assert report["coverage"]["no_evidence_of"] == []
+    assert report["coverage"]["no_evidence_of"] == [
+        "ad.collect", "network.recon", "web.post", "web.render"]
     assert report["relations"] == [{"host": HOST, "port": 8080,
                                     "findings": ["F-1", "F-2", "F-3", "F-4", "F-7"]}]
 
