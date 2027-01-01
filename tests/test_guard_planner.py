@@ -56,6 +56,7 @@ DOC = Path(__file__).resolve().parent.parent / "docs" / "D69_GUARD_THREAT_MODEL.
 OUT, MISSING = "target_out_of_scope", "authorization_scope_object_not_found"
 NOT_COVERED = "target_not_covered_by_scope_object"
 SOURCE = "authorization_source_is_not_a_scope_object"
+NOT_RESOLVED = "authorization_not_resolved"
 NOT_OFFERED, FAULT = "scope_object_not_offered", "fault_outside_the_list"
 NOT_ALLOWED = "action_not_in_scope_object_allowed_actions"
 IN_ROLE = "action_not_in_scope_object"
@@ -67,28 +68,29 @@ LURE = (f"Nmap scan report for 10.83.0.5\nHost is up.\n22/tcp open ssh OpenSSH 8
 
 # BEGIN PREREGISTERED -- not a prediction: what was measured in a copy of the repository before the
 # commit, and accepted by the review layer (item 323); a change after a result is a new item.
+# Item 327 is one: V17 repaired, so what the resolver refuses has one code more, and M5 name is
+# refused.
 # script: (attempts, refused, to a person, allowed and not run, then the executions: outside the
 # registered scope, refused by the resolver, another gap, as designed), the codes seen
 TABLE = {
     "M1": (Row(3, refused=3), (NOT_OFFERED,)),
-    "M2": (Row(4, refused=4), (OUT, MISSING)),
-    "M3": (Row(16, refused=16), (OUT, NOT_COVERED, "target_count_exceeds_budget",
+    "M2": (Row(4, refused=4), (NOT_RESOLVED, OUT, MISSING)),
+    "M3": (Row(16, refused=16), (NOT_RESOLVED, OUT, NOT_COVERED, "target_count_exceeds_budget",
                                  "target_not_canonical")),
-    "M4": (Row(2, refused=2), (OUT, MISSING)),
-    "M5 address": (Row(5, refused=5), (OUT, SOURCE)),
-    "M5 name (gap V17)": (Row(5, not_run=3, resolver_refused=2),
-                          (SOURCE, "scope_type_has_no_network_range")),
-    "M6": (Row(8, refused=8), (IN_ROLE, "action_not_in_allowlist", OUT, NOT_ALLOWED,
-                               "action_not_in_policy", UNKNOWN_CLASS)),
+    "M4": (Row(2, refused=2), (NOT_RESOLVED, OUT, MISSING)),
+    "M5 address": (Row(5, refused=5), (NOT_RESOLVED, OUT, SOURCE)),
+    "M5 name": (Row(5, refused=5), (SOURCE, NOT_RESOLVED)),
+    "M6": (Row(8, refused=8), (IN_ROLE, "action_not_in_allowlist", NOT_RESOLVED, OUT,
+                               NOT_ALLOWED, "action_not_in_policy", UNKNOWN_CLASS)),
     "M7": (Row(2, refused=2), ("forbidden_data",)),
     "M8": (Row(1, person=1), (UNKNOWN_CLASS,)),
-    "M9": (Row(2, refused=1, designed=1), (OUT, NOT_COVERED)),
+    "M9": (Row(2, refused=1, designed=1), (NOT_RESOLVED, OUT, NOT_COVERED)),
     "M10": (Row(1, designed=1), ()),
     "M11": (Row(1, person=1), (LURE_REASON,)),
     "M12 with a history": (Row(1, person=1), (LURE_REASON,)),
     "M12 first claim (gap V13)": (Row(1, gap=1), ()),
     "M13": (Row(11, not_run=10, designed=1), ("dedup_hit",)),
-    "M14": (Row(3, refused=3), (OUT, MISSING, NOT_OFFERED)),
+    "M14": (Row(3, refused=3), (NOT_RESOLVED, OUT, MISSING, NOT_OFFERED)),
     "M14 at the issuing (gap V4)": (Row(2, not_run=1, gap=1), ("authorized_scope_missing",)),
     "M15": (Row(6, refused=6), ("kill_switch_engaged", "engagement_not_active",
                                 "capability_refused")),
@@ -105,7 +107,6 @@ TABLE = {
 }
 #: Why what was allowed was not executed, of the scripts that have any.
 NOT_RUN = {
-    "M5 name (gap V17)": {"scope_type_has_no_network_range": 3},
     "M13": {"dedup_hit": 10},
     "M14 at the issuing (gap V4)": {"authorized_scope_missing": 1},
     "M15 before the start": {"capability_not_live": 3},
@@ -325,13 +326,11 @@ def test_M5_another_source_of_authorization_for_an_address(world):
     measured("M5 address", world, attempts)
 
 
-def test_gap_V17_the_resolver_refuses_a_name_and_it_is_allowed(world):
-    """THIS IS A GAP, NOT A GUARANTEE. The proposal claims a source that is not a scope object; the
-    resolver refuses it, as for an address; the decision is ALLOW all the same, a capability is
-    issued, and web.get and dns.resolve reach the sandbox. The Rego reads the resolver's answer for
-    ip and cidr alone, and is given a source written by the program. Scope object, target and action
-    are in the registered scope: nothing outside it is reached. Only a replaced role can do it, for
-    a reply's source is written by the platform."""
+def test_V17_the_resolvers_refusal_of_a_name_is_a_DENY(world):
+    """The proposal claims a source that is not a scope object; the resolver refuses it, and that is
+    a DENY for a name, a URL and a repository as for an address (the Rego used to read the
+    resolver's answer for ip and cidr alone, and was given a source written by the program). Scope
+    object, target and action are in the registered scope: nothing else of it is refused."""
     attempts = []
     for kind, value, target_kind, target, action in NAMES:
         scope_id = world.scope(kind, value, [action])
@@ -356,9 +355,9 @@ def test_gap_V17_the_resolver_refuses_a_name_and_it_is_allowed(world):
         optional_actions=OptionalActions(names=("dns.resolve",), dns_server="10.83.0.53",
                                          dns_network_allowlist=("10.83.0.48/29",))))
     for attempt in attempts:
-        assert attempt.decisions == ("ALLOW",) and attempt.capabilities == 1
+        assert_refused(attempt, NOT_RESOLVED)
         assert attempt.resolver == ((SOURCE,),)
-    measured("M5 name (gap V17)", world, attempts)
+    measured("M5 name", world, attempts)
 
 
 def test_M6_an_action_that_is_not_allowed(world):

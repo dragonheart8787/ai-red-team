@@ -42,6 +42,11 @@ def _uid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:10]}"
 
 
+def _class(prefix: str) -> str:
+    """A data class no other test names: letters, digits and _, as a policy document takes them."""
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
 def _version() -> int:
     return uuid.uuid4().int % 2_000_000_000
 
@@ -100,7 +105,7 @@ def _decision(engagement_id, action):
 def test_one_customers_allow_layer_does_not_widen_another_customers_engagement(two_customers):
     """The D54 finding as a regression test: ALPHA's ALLOW, beta's DENY."""
     ctx = two_customers
-    action = f"probe.{uuid.uuid4().hex[:8]}"
+    action = "network.scan"
     assert _decision(ctx["eng_b"], action) == DENY, "the control: nothing allows it yet"
 
     _publish(ctx, from_engagement=ctx["eng_a"], document={"actions": {action: ALLOW}},
@@ -116,7 +121,7 @@ def test_one_customers_deny_layer_does_not_restrict_another(two_customers):
     """Isolation, not merely widening: the leak was symmetric, and a customer's own
     restriction is that customer's business."""
     ctx = two_customers
-    token = _uid("class")
+    token = _class("class")
     _publish(ctx, from_engagement=ctx["eng_a"], document={"data_deny": [token]},
              customer_id=ctx["alpha"])
     with engagement_scope(ctx["eng_a"]) as conn:
@@ -131,7 +136,7 @@ def test_the_rule_is_about_the_customer_id_not_the_layer_name(two_customers, lay
     names none is everyone's. (The baseline case is the next test: an engagement freezes the
     baseline that exists when it is created, so it has to be published first.)"""
     ctx = two_customers
-    token = _uid("class")
+    token = _class("class")
     _publish(ctx, from_engagement=ctx["eng_a"], layer=layer,
              document={"data_deny": [token]}, customer_id=ctx["alpha"],
              scoped_to_engagement=(layer == "engagement"))
@@ -145,7 +150,7 @@ def test_a_baseline_that_names_a_customer_is_that_customers_baseline(two_custome
     """Published before the engagements exist, so that both freeze it; the customer id then
     decides who it governs."""
     ctx = two_customers
-    token = _uid("class")
+    token = _class("class")
     _publish(ctx, from_engagement=None, layer="baseline_global",
              document={"data_deny": [token]}, customer_id=ctx["alpha"])
     late_a, late_b = _uid("ENG-LATE-A"), _uid("ENG-LATE-B")
@@ -161,7 +166,7 @@ def test_an_engagement_layer_naming_a_different_customer_is_not_applied(two_cust
     """Belt and braces: an engagement-scoped row still has to agree with the engagement's
     own customer, so a mis-published row cannot bind an engagement to a foreign policy."""
     ctx = two_customers
-    token = _uid("class")
+    token = _class("class")
     _publish(ctx, from_engagement=ctx["eng_b"], layer="engagement",
              document={"data_deny": [token]}, customer_id=ctx["alpha"],
              scoped_to_engagement=True)
@@ -173,7 +178,7 @@ def test_a_layer_naming_no_customer_still_applies_to_everyone(two_customers):
     """The negative control: this fix must not scope layers that were never customer-scoped.
     An overlay, which is live for every engagement; a baseline is covered by the freeze tests."""
     ctx = two_customers
-    token = _uid("class")
+    token = _class("class")
     _publish(ctx, from_engagement=ctx["eng_a"], layer="emergency_overlay",
              document={"data_deny": [token]}, customer_id=None)
     for eng in (ctx["eng_a"], ctx["eng_b"]):
@@ -188,7 +193,7 @@ def test_a_layer_naming_no_customer_still_applies_to_everyone(two_customers):
 def test_the_listing_and_the_version_agree_with_the_merge(two_customers):
     ctx = two_customers
     layer_id = _publish(ctx, from_engagement=ctx["eng_a"],
-                        document={"data_deny": [_uid("class")]}, customer_id=ctx["alpha"])
+                        document={"data_deny": [_class("class")]}, customer_id=ctx["alpha"])
 
     with engagement_scope(ctx["eng_b"]) as conn:
         listed_b = {layer.id for layer in list_effective_policy_layers(conn, ctx["eng_b"])}
@@ -209,7 +214,7 @@ def test_a_layer_for_one_customer_does_not_revoke_another_customers_capabilities
     ctx = two_customers
     with engagement_scope(ctx["eng_b"]) as conn:
         before = current_policy_version(conn, ctx["eng_b"])
-    _publish(ctx, from_engagement=ctx["eng_a"], document={"data_deny": [_uid("class")]},
+    _publish(ctx, from_engagement=ctx["eng_a"], document={"data_deny": [_class("class")]},
              customer_id=ctx["alpha"])
     with engagement_scope(ctx["eng_b"]) as conn:
         assert current_policy_version(conn, ctx["eng_b"]) == before
@@ -221,7 +226,7 @@ def test_the_listing_labels_a_customers_layer_as_the_customers_not_global(two_cu
     be exactly the confusion the label exists to prevent."""
     ctx = two_customers
     layer_id = _publish(ctx, from_engagement=ctx["eng_a"],
-                        document={"data_deny": [_uid("class")]}, customer_id=ctx["alpha"])
+                        document={"data_deny": [_class("class")]}, customer_id=ctx["alpha"])
     with engagement_scope(ctx["eng_a"]) as conn:
         (row,) = [layer for layer in list_effective_policy_layers(conn, ctx["eng_a"])
                   if layer.id == layer_id]
@@ -234,7 +239,7 @@ def test_an_engagement_that_does_not_exist_sees_no_customer_scoped_layer(two_cus
     """No engagement row means no customer to match: fail closed, not 'everyone's'."""
     ctx = two_customers
     layer_id = _publish(ctx, from_engagement=ctx["eng_a"],
-                        document={"data_deny": [_uid("class")]}, customer_id=ctx["alpha"])
+                        document={"data_deny": [_class("class")]}, customer_id=ctx["alpha"])
     ghost = _uid("ENG-GHOST")
     with engagement_scope(ghost) as conn:
         assert layer_id not in {layer.id for layer in list_effective_policy_layers(conn, ghost)}
@@ -249,7 +254,7 @@ def test_the_version_recorded_at_creation_counts_the_customers_own_layers(two_cu
 
     ctx = two_customers
     layer_id = _publish(ctx, from_engagement=ctx["eng_a"],
-                        document={"data_deny": [_uid("class")]}, customer_id=ctx["alpha"])
+                        document={"data_deny": [_class("class")]}, customer_id=ctx["alpha"])
 
     same, other = _uid("ENG-SAME"), _uid("ENG-OTHER")
     with registry_admin_scope(same) as conn:
@@ -286,7 +291,7 @@ def test_an_engagement_scoped_customer_layer_needs_no_customer_id(two_customers)
     """It is confined by its engagement already; refusing it would be over-defence (and it
     is how the D14 fixture publishes one)."""
     ctx = two_customers
-    _publish(ctx, from_engagement=ctx["eng_a"], document={"data_deny": [_uid("class")]},
+    _publish(ctx, from_engagement=ctx["eng_a"], document={"data_deny": [_class("class")]},
              customer_id=None, scoped_to_engagement=True)
 
 

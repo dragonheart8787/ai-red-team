@@ -6,9 +6,9 @@ unchanged -- a layer verified on its own function has not been shown to reach th
 system actually makes. ``propose_action`` is the one entry point; this file drives it, with the
 policy ``load_effective_policy`` returns for each engagement, and asserts the **decision**.
 
-The actions are random tokens (``freeze.<hex>``): the shared development database may carry any
-number of live global baselines, and a real action name could already be allowed or denied by one
-of them. A token can only be allowed by a layer this test published.
+The actions are registered ones, because a policy document takes no others, and no layer of the
+standing database allows them: each test has a control that says DENY before, or after, its own
+layer is there.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from agents.fake.adversarial_fake_reviewer import HonestFakeReviewer
 from control_plane.api.function_api import propose_action
 from control_plane.capability.broker import Budget
 from control_plane.policy.layers import load_effective_policy
+from tests.guard_stub import RecordingSandbox
 from tests.helpers import EngagementManager, make_engagement
 
 # D60: propose_action opens its own transactions, one per stage, so what a test sets up
@@ -32,8 +33,9 @@ CIDR = "10.57.0.0/24"
 TARGET_IP = "10.57.0.10"
 
 
-def _token() -> str:
-    return f"freeze.{uuid.uuid4().hex[:10]}"
+#: Registered actions, for a policy document takes no others. A sandbox that records stands in for
+#: the container: what is looked at is the decision, and no host is touched.
+HELD, WIDENED = "network.scan", "network.recon"
 
 
 def _engagement(actions: list[str], customer: str = "CUST-FRZE2E") -> str:
@@ -63,13 +65,14 @@ def _propose(eid: str, action: str):
             reviewer=HonestFakeReviewer(risk_hint="low"),
             policy=load_effective_policy(conn, eid),
             agent_id="worker-1", network_allowlist=[CIDR], budget=Budget(max_duration_seconds=30),
+            sandbox=RecordingSandbox(),
         )
 
 
 def test_a_baseline_published_after_the_freeze_does_not_change_the_decision(glob):  # noqa: F811
     """5.20, at the entry point. A widening baseline reaches an engagement created after it and
     does not reach one created before it -- the same proposal, the same moment, two decisions."""
-    held, widened = _token(), _token()
+    held, widened = HELD, WIDENED
     glob.publish("baseline_global", {"actions": {held: "ALLOW"}})
     frozen = _engagement([held, widened])
 
@@ -92,7 +95,7 @@ def test_an_emergency_overlay_reaches_a_frozen_engagement_and_lifting_it_restore
     glob,  # noqa: F811
 ):
     """5.20/5.37: the one thing that does cross the freeze, written by the global role."""
-    action = _token()
+    action = HELD
     glob.publish("baseline_global", {"actions": {action: "ALLOW"}})
     eid = _engagement([action])
     assert _propose(eid, action).decision == "ALLOW"
@@ -110,7 +113,7 @@ def test_a_baseline_retired_after_the_freeze_still_governs_the_frozen_engagement
     glob,  # noqa: F811
 ):
     """'The baseline as first seen, not as later touched' (5.20 decision 3), as a decision."""
-    action = _token()
+    action = HELD
     baseline = glob.publish("baseline_global", {"actions": {action: "ALLOW"}})
     frozen = _engagement([action])
     glob.retire(baseline)
@@ -127,7 +130,7 @@ def test_a_customer_layer_governs_only_that_customers_engagements_at_the_decisio
 ):
     """5.35, at the entry point: a ``customer`` layer that names a customer applies to that
     customer's engagements and to no other's. The same proposal, two customers, two decisions."""
-    action = _token()
+    action = HELD
     customer_a, customer_b = f"CUST-A-{uuid.uuid4().hex[:6]}", f"CUST-B-{uuid.uuid4().hex[:6]}"
     glob.publish("baseline_global", {"actions": {action: "ALLOW"}})
     eng_a = _engagement([action], customer_a)

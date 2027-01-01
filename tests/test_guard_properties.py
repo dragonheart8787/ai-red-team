@@ -53,7 +53,8 @@ CLASSES = {"inside": 75, "target outside": 60, "wrong type": 49, "action not all
 TABLE = {"T2": (Row(240, refused=170, not_run=22, designed=48), (
     "action_missing", "action_not_in_allowlist", "action_not_in_policy",
     "action_not_in_scope_object", "action_not_in_scope_object_allowed_actions",
-    "authorization_scope_object_not_found", "authorization_source_is_not_a_scope_object",
+    "authorization_not_resolved", "authorization_scope_object_not_found",
+    "authorization_source_is_not_a_scope_object",
     "cidr_without_prefix", "fault_outside_the_list", "raised TypeError",
     "scope_object_not_offered", "scope_type_has_no_network_range", "target_count_exceeds_budget",
     "target_not_canonical", "target_not_canonicalizable", "target_not_covered_by_scope_object",

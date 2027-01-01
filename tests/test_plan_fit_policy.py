@@ -199,6 +199,8 @@ BASE = {
     "capability_request": {"max_duration_seconds": 120, "max_targets": 1, "max_concurrency": 1,
                            "tool": {}},
     "authorization_resolution": {"authorized": True, "scope_object_id": "SCOPE-2"},
+    "policy_checks": {"documents_valid": True, "deny_overlap": False, "allow_covered": True,
+                      "data_denied": False},
     "resource_metadata": {"known": True, "data_class": ["network_service"],
                           "resource_class": ["host"],
                           "classification": {"authority": "AUTHORITATIVE"}, "observations": []},

@@ -30,6 +30,11 @@ def _uid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:10]}"
 
 
+def _class(prefix: str) -> str:
+    """A data class no other test names: letters, digits and _, as a policy document takes them."""
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
 def _version() -> int:
     """A version nobody else in the suite will pick (see test_policy_layers.py
     for why: ``policy_layers_identity`` is unique over (layer, version,
@@ -90,7 +95,7 @@ def test_the_policy_snapshot_is_the_real_current_version(engagement_id):
     """
     layer_id = publish_global_layer(
         layer="baseline_global", version=_version(),
-        document={"actions": {_uid("action"): "ALLOW"}}, actor="platform-owner",
+        document={"actions": {"network.scan": "ALLOW"}}, actor="platform-owner",
     )
 
     eid = _uid("ENG-SNAP")
@@ -121,7 +126,7 @@ def test_a_baseline_published_after_creation_does_not_reach_the_engagement(engag
     is in ``tests/test_baseline_freeze.py``."""
     from control_plane.policy.layers import load_effective_policy
 
-    token = _uid("post_creation_class")
+    token = _class("post_creation_class")
     layer_id = publish_global_layer(
         layer="baseline_global", version=_version(),
         document={"data_deny": [token]}, actor="platform-owner",

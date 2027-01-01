@@ -44,14 +44,14 @@ def _uid(prefix: str) -> str:
 
 
 def _token(kind: str) -> str:
-    """A data_class / action name no other test will mention.
+    """A data class no other test will mention.
 
     Global layers are visible to every engagement and outlive the test that
     published them, so an assertion like ``data_deny == {"PII"}`` is really an
     assertion about every test that ran first. Per-test tokens make each
     assertion about this test's own layers.
     """
-    return f"{kind}-{uuid.uuid4().hex[:8]}"
+    return f"{kind}_{uuid.uuid4().hex[:8]}"
 
 
 def _version() -> int:
@@ -231,7 +231,7 @@ def test_a_non_emergency_layer_may_allow(engagement_id):
     Without this, a tighten-only check applied to all four layers would pass
     every test above while making the baseline unable to permit anything.
     """
-    action = _token("probe.action")
+    action = "network.scan"
     with engagement_scope(engagement_id) as conn:
         publish_policy_layer(
             conn, engagement_id=engagement_id, layer="baseline_global",
@@ -285,7 +285,7 @@ def test_publishing_an_overlay_tightens_the_merged_policy(engagement_id):
     nothing loaded the stored layers, so an overlay could be published
     perfectly and change no decision anywhere.
     """
-    action, data = _token("probe.action"), _token("PII")
+    action, data = "network.scan", _token("PII")
     with engagement_scope(engagement_id) as conn:
         publish_policy_layer(
             conn, engagement_id=engagement_id, layer="baseline_global",
@@ -513,7 +513,7 @@ def layered_engagement(db_available):
     the baseline that exists when it is created (5.20), so a baseline published afterwards would
     never reach it, and this fixture exists to have one that does.
     """
-    action = _token("action")
+    action = "network.scan"
     other_engagement = _uid("ENG-OTHER")
 
     global_id = publish_global_layer(

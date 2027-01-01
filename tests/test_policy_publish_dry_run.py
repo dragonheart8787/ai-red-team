@@ -98,8 +98,9 @@ def test_a_dry_run_refuses_what_a_publication_refuses():
             ("emergency_overlay", {"goal_fit_actions": "code.scan"}, PolicyLayerError),
             ("emergency_overlay", {"goal_fit_actions": ["Code.Scan"]}, PolicyLayerError),
             ("emergency_overlay", {"goal_fit_actions": CLASSES, "goal_fit_enforce": "yes"},
-             PolicyLayerError),
-            # an overlay may only turn the switch on, so "enforce off" is not written into it
+             EmergencyOverlayError),
+            # an overlay may only turn the switch on, so "enforce off" is not written into it, and
+            # that is looked at before the form
             ("emergency_overlay", {"goal_fit_actions": CLASSES, "goal_fit_enforce": False},
              EmergencyOverlayError),
             ("emergency_overlay", {"actions": {"network.scan": "ALLOW"}}, EmergencyOverlayError)):

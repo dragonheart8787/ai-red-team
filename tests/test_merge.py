@@ -282,7 +282,7 @@ def test_an_empty_allow_list_is_not_the_same_as_an_absent_one():
 
 def test_explicit_inherit_string_is_treated_as_no_opinion():
     layer = PolicyLayer.from_document(
-        "customer", {"actions": {"network.scan": "INHERIT", "data.read": DENY}}
+        "customer", {"actions": {"network.scan": "INHERIT", "web.get": DENY}}
     )
     assert "network.scan" not in layer.actions
-    assert layer.actions["data.read"] == DENY
+    assert layer.actions["web.get"] == DENY

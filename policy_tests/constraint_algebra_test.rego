@@ -43,6 +43,7 @@ base_request := {
 		"observations": [],
 	},
 	"usage": {"requests_in_window": 3},
+	"policy_checks": {"documents_valid": true, "deny_overlap": false, "allow_covered": true, "data_denied": false},
 }
 
 scope_objects := [{

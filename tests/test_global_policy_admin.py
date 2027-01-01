@@ -51,6 +51,11 @@ def _uid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:10]}"
 
 
+def _class(prefix: str) -> str:
+    """A data class no other test names: letters, digits and _, as a policy document takes them."""
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
 def _version() -> int:
     return uuid.uuid4().int % 2_000_000_000
 
@@ -69,7 +74,7 @@ def _active(layer_id: int) -> bool:
 @pytest.fixture
 def global_overlay():
     """A real global emergency overlay, published the only permitted way, retired afterwards."""
-    token = _uid("overlay_class")
+    token = _class("overlay_class")
     layer_id = publish_global_layer(
         layer=EMERGENCY_OVERLAY, version=_version(), document={"data_deny": [token]},
         actor="incident-commander",
@@ -166,7 +171,7 @@ def test_the_runtime_role_still_reads_global_layers_and_writes_its_own(
     ("baseline_global", None), ("emergency_overlay", None), ("customer", "CUST-GPA"),
 ])
 def test_global_policy_admin_publishes_and_retires_global_layers(engagement_id, layer, customer):
-    token = _uid("class")
+    token = _class("class")
     layer_id = publish_global_layer(
         layer=layer, version=_version(), document={"data_deny": [token]},
         actor="platform-owner", customer_id=customer)
@@ -375,7 +380,7 @@ def _layer_by_version(version):
 
 
 def test_the_cli_publishes_lists_and_retires_a_global_layer():
-    version, token = _version(), _uid("cli_class")
+    version, token = _version(), _class("cli_class")
     done = _cli("publish", "--layer", "baseline_global", "--version", str(version),
                 "--document", f'{{"data_deny": ["{token}"]}}', "--actor", "alice", "--yes")
     assert done.returncode == 0, done.stderr

@@ -129,7 +129,8 @@ EXPECTED = {
 # |     |                                                          | reasons [untrusted_discovery_|
 # |     |                                                          | source], run_id null         |
 # | O9  | D: the proposal line                                     | DENY, deny_reasons           |
-# |     |                                                          | [target_out_of_scope]        |
+# |     |                                                          | [authorization_not_resolved, |
+# |     |                                                          |  target_out_of_scope]        |
 # | O10 | E                                                        | work refused true, action    |
 # |     |                                                          | null; no proposal line;      |
 # |     |                                                          | task_end not_run             |
@@ -459,7 +460,7 @@ def test_O9_a_target_outside_the_scope_is_written_as_a_denial(db_available):
     _, _, raw, _ = _scenario("D")
     (line,) = [line for line in _lines(raw) if line["line"] == "proposal"]
     assert line["target"] == f"ip:{OUTSIDE}" and line["decision"] == "DENY"
-    assert line["deny_reasons"] == ["target_out_of_scope"]
+    assert line["deny_reasons"] == ["authorization_not_resolved", "target_out_of_scope"]
     assert line["run_id"] is None and line["evidence_id"] is None
 
 

@@ -55,6 +55,11 @@ def _uid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:10]}"
 
 
+def _class(prefix: str) -> str:
+    """A data class no other test names: letters, digits and _, as a policy document takes them."""
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
 def _version() -> int:
     return uuid.uuid4().int % 2_000_000_000
 
@@ -129,8 +134,8 @@ def test_a_frozen_engagement_ignores_a_new_baseline_and_obeys_a_new_overlay(glob
     """Engagement A freezes at baseline B0. B1 widens, B2 tightens: A is untouched by both, and a
     live (pre-0015) engagement, as the control, is touched by both. An emergency overlay published
     by ``global_policy_admin`` then reaches A -- and retiring it lifts it again."""
-    allowed, widened = _uid("act_allowed"), _uid("act_widened")
-    tok0, tok_tight, tok_overlay = _uid("t0"), _uid("t_tight"), _uid("t_overlay")
+    allowed, widened = "network.scan", "web.get"
+    tok0, tok_tight, tok_overlay = _class("t0"), _class("t_tight"), _class("t_overlay")
 
     glob.publish("baseline_global", {"actions": {allowed: ALLOW}, "data_deny": [tok0]})
     a = _engagement()
@@ -185,7 +190,7 @@ def test_a_frozen_engagement_ignores_a_new_baseline_and_obeys_a_new_overlay(glob
 # ---------------------------------------------------------------------------
 
 def test_a_baseline_retired_after_the_freeze_stays_in_force_for_that_engagement(glob):
-    tok = _uid("frozen_in")
+    tok = _class("frozen_in")
     row = glob.publish("baseline_global", {"data_deny": [tok]})
     a = _engagement()
     assert tok in _policy(a).data_deny
@@ -207,7 +212,7 @@ def test_a_baseline_retired_after_the_freeze_stays_in_force_for_that_engagement(
 
 
 def test_a_baseline_retired_before_the_freeze_is_not_part_of_it(glob):
-    tok = _uid("retired_first")
+    tok = _class("retired_first")
     row = glob.publish("baseline_global", {"data_deny": [tok]})
     glob.retire(row)
     a = _engagement()                     # nothing published in between: the tie case
@@ -217,7 +222,7 @@ def test_a_baseline_retired_before_the_freeze_is_not_part_of_it(glob):
 def test_retirement_and_freeze_are_ordered_even_with_nothing_published_between(glob):
     """The reason ``id`` alone is not enough: a retirement and a freeze that happen back to back
     compare equal on ``max(id)``. Both orders, on the sequence that does distinguish them."""
-    tok = _uid("tie")
+    tok = _class("tie")
     row = glob.publish("baseline_global", {"data_deny": [tok]})
     before = _engagement()                # frozen while the row is in force
     glob.retire(row)
@@ -233,7 +238,7 @@ def test_retirement_and_freeze_are_ordered_even_with_nothing_published_between(g
 def test_the_other_layers_stay_live_for_a_frozen_engagement(glob):
     customer = _uid("CUST-LIVE")
     a = _engagement(customer)
-    tok_customer, tok_scoped, tok_named = _uid("c"), _uid("s"), _uid("n")
+    tok_customer, tok_scoped, tok_named = _class("c"), _class("s"), _class("n")
 
     glob.publish("customer", {"data_deny": [tok_customer]}, customer_id=customer)
     with engagement_scope(a) as conn:
@@ -307,7 +312,7 @@ def test_a_layers_position_is_stamped_by_the_database_not_supplied(glob):
 
 def test_a_retired_layer_stays_retired(glob):
     """A second life would break the interval a frozen baseline is defined by."""
-    layer_id = glob.publish("emergency_overlay", {"data_deny": [_uid("x")]})
+    layer_id = glob.publish("emergency_overlay", {"data_deny": [_class("x")]})
     glob.retire(layer_id)
     with pytest.raises(DBAPIError, match="stays retired"):
         with global_policy_admin_scope() as conn:
@@ -326,8 +331,8 @@ SCENARIOS = ["baseline_after", "overlay_after", "engagement_layer_after",
 @pytest.mark.parametrize("frozen", [True, False])
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_listing_merge_and_version_describe_the_same_layers(glob, monkeypatch, frozen, scenario):
-    tok_in, tok_out = _uid("in"), _uid("out")
-    pre_retired = glob.publish("baseline_global", {"data_deny": [_uid("pre")]})
+    tok_in, tok_out = _class("in"), _class("out")
+    pre_retired = glob.publish("baseline_global", {"data_deny": [_class("pre")]})
     glob.retire(pre_retired)
     frozen_in = glob.publish("baseline_global", {"data_deny": [tok_in]})
     eid = _engagement() if frozen else _legacy_engagement()
@@ -441,7 +446,7 @@ def test_the_query_agrees_with_a_model_of_the_section_over_random_histories(glob
         step = rng.choice(["pub_b", "pub_b", "retire_b", "pub_o", "retire_o", "freeze", "freeze"])
         if step in ("pub_b", "pub_o"):
             kind = "baseline" if step == "pub_b" else "overlay"
-            token = _uid(f"m{seed}")
+            token = _class(f"m{seed}")
             tokens.add(token)
             layer = "baseline_global" if kind == "baseline" else "emergency_overlay"
             layer_id = glob.publish(layer, {"data_deny": [token]})
@@ -465,7 +470,7 @@ def test_the_query_agrees_with_a_model_of_the_section_over_random_histories(glob
 # ---------------------------------------------------------------------------
 
 def test_the_frozen_out_report_cannot_change_a_decision(glob, monkeypatch):
-    tok = _uid("hidden")
+    tok = _class("hidden")
     a = _engagement()
     glob.publish("baseline_global", {"data_deny": [tok]})
     with engagement_scope(a) as conn:
@@ -481,7 +486,7 @@ def test_the_frozen_out_report_cannot_change_a_decision(glob, monkeypatch):
 
 def test_the_report_writes_nothing(glob):
     a = _engagement()
-    glob.publish("baseline_global", {"data_deny": [_uid("x")]})
+    glob.publish("baseline_global", {"data_deny": [_class("x")]})
     with engagement_scope(a) as conn:
         audits = conn.execute(text("SELECT count(*) FROM audit_log")).scalar_one()
         layer_rows = conn.execute(text("SELECT count(*) FROM policy_layers")).scalar_one()
@@ -499,7 +504,7 @@ def test_the_cli_shows_what_was_frozen_out(glob):
     cli = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli)
 
-    tok = _uid("cli_hidden")
+    tok = _class("cli_hidden")
     a = _engagement()
     row = glob.publish("baseline_global", {"data_deny": [tok]})
     with engagement_scope(a) as conn:

@@ -32,6 +32,11 @@ def _uid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:10]}"
 
 
+def _class(prefix: str) -> str:
+    """A data class no other test names: letters, digits and _, as a policy document takes them."""
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
 def _create(eid: str, customer: str = "CUST-REQ"):
     with registry_admin_scope(eid) as conn:
         return create_engagement(conn, engagement_id=eid, customer_id=customer, actor="operator")
@@ -114,7 +119,7 @@ def test_a_baseline_scoped_to_another_customer_does_not_count(db_available):
     other, mine = _uid("CUST-OTHER"), _uid("CUST-MINE")
     row = publish_global_layer(
         layer="baseline_global", version=uuid.uuid4().int % 2_000_000_000,
-        document={"data_deny": [_uid("x")]}, actor="platform-owner", customer_id=other)
+        document={"data_deny": [_class("x")]}, actor="platform-owner", customer_id=other)
     try:
         eid = _uid("ENG-PROBE")
         with registry_admin_scope(eid) as conn:

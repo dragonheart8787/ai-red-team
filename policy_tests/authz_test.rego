@@ -35,6 +35,7 @@ base := {
 		"tool": {},
 	},
 	"authorization_resolution": {"authorized": true, "scope_object_id": "SCOPE-2"},
+	"policy_checks": {"documents_valid": true, "deny_overlap": false, "allow_covered": true, "data_denied": false},
 	"resource_metadata": {
 		"known": true,
 		"data_class": ["network_service"],

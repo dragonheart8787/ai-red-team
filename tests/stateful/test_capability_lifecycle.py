@@ -413,7 +413,7 @@ class CapabilityLifecycle(RuleBasedStateMachine):
                 layer=EMERGENCY_OVERLAY, version=self.tighten_counter,
                 document={
                     "data_deny": [f"tightened_{self.tighten_counter}"],
-                    "actions": {"destructive_action": "DENY"},
+                    "actions": {"web.post": "DENY"},
                 },
                 actor="incident-commander", scoped_to_engagement=True,
             )

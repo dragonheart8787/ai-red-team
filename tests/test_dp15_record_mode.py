@@ -795,11 +795,12 @@ def test_the_policy_read_is_read_only_and_leaves_the_layers_as_they_were(stateme
 @pytest.mark.usefixtures("db_available")
 def test_the_policy_after_publication_is_what_a_real_publication_then_gives():
     """The evidence is computed, so it is compared with the real thing: publish a layer of the
-    same kind (a class name of its own), read the policy a new engagement gets, take it back."""
+    same kind (an action no layer lists), read the policy a new engagement gets, take it back."""
     from tests.helpers import deactivate_global_layer, publish_global_layer
 
-    doc = {"goal_fit_actions": [f"dp15x.c{uuid.uuid4().hex[:10]}"]}
+    doc = {"goal_fit_actions": ["ad.collect"]}
     before = rm.read_policy()
+    assert "ad.collect" not in before.goal_fit_actions
     rehearsed = rm.read_policy(extra=[("emergency_overlay", doc)])
     assert rehearsed.goal_fit_actions == before.goal_fit_actions | set(doc["goal_fit_actions"])
     layer_id = publish_global_layer(layer="emergency_overlay", version=uuid.uuid4().int % 10**9,
