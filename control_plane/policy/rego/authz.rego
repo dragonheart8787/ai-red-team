@@ -206,6 +206,22 @@ deny_reasons contains "action_not_in_policy" if {
 
 deny_reasons contains "over_rate_limit" if not within_rate_limit
 
+# D69-GUARD V17: the Authorization Resolver's answer, for every type of target. target_authorized
+# reads the scope objects itself; this asks that the resolver agreed.
+deny_reasons contains "authorization_not_resolved" if not input.authorization_resolution.authorized == true
+
+# D69-GUARD V20 to V22: control_plane/policy/document.py works these out, because it takes address
+# arithmetic and the form of a document. Each is written so that an answer that is missing, null or
+# anything but the one good value is a DENY. The rules above that compare texts stay: these add to
+# them, and take nothing away.
+deny_reasons contains "policy_document_invalid" if not input.policy_checks.documents_valid == true
+
+deny_reasons contains "target_in_deny_scope" if not input.policy_checks.deny_overlap == false
+
+deny_reasons contains "target_not_in_allow_scope" if not input.policy_checks.allow_covered == true
+
+deny_reasons contains "forbidden_data" if not input.policy_checks.data_denied == false
+
 # ---------------------------------------------------------------------------
 # Capability budget (§4.6, I3)
 # ---------------------------------------------------------------------------

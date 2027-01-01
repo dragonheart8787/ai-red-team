@@ -25,7 +25,8 @@ from typing import Any
 from control_plane.canonicalizer.authorization import AuthorizationResolution
 from control_plane.canonicalizer.metadata import MetadataResolution
 from control_plane.canonicalizer.target import CanonicalTarget
-from control_plane.policy.merge import EffectivePolicy
+from control_plane.policy.document import judge
+from control_plane.policy.merge import EffectivePolicy, allow_lists_of
 
 REGO_DIR = Path(__file__).resolve().parent / "rego"
 QUERY = "data.cyberorch.authz.result"
@@ -122,6 +123,7 @@ def build_policy_input(
     requests_in_window: int = 0,
     capability_request: Mapping[str, Any] | None = None,
     plan_fit: Mapping[str, Any] | None = None,
+    authorization_source: Any = "engagement_scope",
 ) -> dict[str, Any]:
     """Assemble ``input`` for the policy.
 
@@ -149,7 +151,7 @@ def build_policy_input(
         "action": {
             "action": action,
             "authorization": {
-                "source": "engagement_scope",
+                "source": authorization_source,
                 "scope_object_id": authorization.scope_object_id,
             },
             "discovery": dict(discovery or {"source": "explicit_scope"}),
@@ -164,6 +166,15 @@ def build_policy_input(
         "capability_request": dict(capability_request or {}),
         "authorization_resolution": authorization.as_dict(),
         "resource_metadata": metadata.as_dict(),
+        # What the Rego cannot work out (D69-GUARD V20 to V22). Beside the texts, not in their
+        # place: resource_metadata stays as the registry has it, and non_authoritative_sensitivity
+        # compares those.
+        "policy_checks": {"documents_valid": not policy.invalid, **judge(
+            kind=target.logical_identity.type, value=target.logical_identity.value,
+            deny=policy.scope_deny, allow_lists=allow_lists_of(policy),
+            classes=[*metadata.data_class,
+                     *(c for seen in metadata.observations for c in seen.data_class)],
+            data_deny=policy.data_deny)},
         "policy": {
             **policy.as_dict(),
             "scope_objects": [s.as_dict() for s in scope_objects],

@@ -18,6 +18,7 @@ from mutation_check import Edit, Mutation, main  # noqa: E402
 RELATION = "control_plane/plan_fit/relation.py"
 MERGE = "control_plane/policy/merge.py"
 LAYERS = "control_plane/policy/layers.py"
+FORM = "control_plane/policy/document.py"
 DISPATCH = "control_plane/api/approved_dispatch.py"
 ENGINE = "control_plane/policy/engine.py"
 REGO = "control_plane/policy/rego/authz.rego"
@@ -146,8 +147,8 @@ CATALOGUE = [
              targets=("test_only_a_real_true_turns_it_on_when_read_from_a_document",)),
     Mutation("D68-S3-d", "publication accepts a task_relation_enforce that is not a boolean (rewritten by D69-NC-8, plan item 193: the check is shared by both switches since b5aa52d; the mutant releases task_relation_enforce only, the symmetric form of D68-S5-l)",
              POLICY,
-             edits=(Edit(LAYERS, '        if switch in document and not isinstance(document[switch], bool):',
-                         '        if switch == "goal_fit_enforce" and switch in document and not isinstance(document[switch], bool):'),),
+             edits=(Edit(FORM, '              for key in SWITCHES if key in document and not isinstance(document[key], bool)]',
+                         '              for key in SWITCHES[1:] if key in document and not isinstance(document[key], bool)]'),),
              targets=("test_publication_refuses_anything_but_a_boolean",)),
     Mutation("D68-S3-e", "an emergency overlay may say task_relation_enforce is off (rewritten by D69-NC-8, plan item 193: the check is shared by both switches since b5aa52d; the mutant releases task_relation_enforce only, the symmetric form of D68-S5-m)",
              POLICY,
@@ -201,7 +202,7 @@ CATALOGUE = [
              targets=("test_a_present_signal_is_passed_as_given_and_copied",)),
     Mutation("D68-S3-o", "evaluate_policy does not hand the signal to the input builder",
              POLICY + REPLAY + STRUCTURE,
-             edits=(Edit(API, "        capability_request=budget.as_dict(),\n        plan_fit=plan_fit,\n    )", "        capability_request=budget.as_dict(),\n    )"),),
+             edits=(Edit(API, "        capability_request=budget.as_dict(),\n        plan_fit=plan_fit,\n", "        capability_request=budget.as_dict(),\n"),),
              targets=("test_build_policy_input_forwards_what_it_is_given",)),
     # ---- S4: the plan-fit validator ------------------------------------------------------------
     Mutation("D68-S4-a", "the goal is moved out of the untrusted block (onto the trusted side)",
@@ -318,7 +319,7 @@ CATALOGUE += [
              targets=("test_goal_fit_reaches_the_loaded_policy_and_survives_the_combining_of_rows",)),
     Mutation("D68-S5-l", "a goal-fit switch that is not a boolean is accepted at publication",
              S5POLICY,
-             edits=(Edit(LAYERS, "        if switch in document and not isinstance(document[switch], bool):", "        if switch == \"task_relation_enforce\" and switch in document and not isinstance(document[switch], bool):"),),
+             edits=(Edit(FORM, "              for key in SWITCHES if key in document and not isinstance(document[key], bool)]", "              for key in SWITCHES[:1] if key in document and not isinstance(document[key], bool)]"),),
              targets=("test_publication_refuses_a_non_boolean_goal_fit_switch",)),
     Mutation("D68-S5-m", "an overlay may say false about the goal-fit switch",
              S5POLICY,
@@ -510,7 +511,7 @@ CATALOGUE += [
              targets=("test_a_list_that_is_not_a_list_of_class_names_reads_as_no_class",)),
     Mutation("D68-DP15-q", "publication accepts a malformed list",
              CLASSES,
-             edits=(Edit(LAYERS, "        if not isinstance(listed, list) or not all(valid_action_name(a) for a in listed):", "        if False:"),),
+             edits=(Edit(FORM, "    for key in (*TARGETS, *CLASSES, *NAMES):", "    for key in (*TARGETS, *CLASSES):"),),
              targets=("test_publication_refuses_a_malformed_list_and_accepts_a_good_one",)),
     Mutation("D68-DP15-r", "the runtime role may clear a suspension",
              CLASSES,

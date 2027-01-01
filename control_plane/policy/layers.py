@@ -48,20 +48,21 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import Connection, text
 
 from control_plane.audit.logger import record_audit
-from control_plane.plan_fit.classes import valid_action_name
+from control_plane.policy.document import class_key, problems
 from control_plane.policy.merge import (
-    ENFORCE_SWITCHES,
     INHERIT,
     LAYER_ORDER,
     EffectivePolicy,
     EmergencyOverlayError,
+    InvalidDocument,
     PolicyLayer,
+    allow_lists_of,
     intersect_allow,
     merge_policy,
     resolve_action,
@@ -148,27 +149,7 @@ def publish_policy_layer(
             "would apply to every customer's engagements (ACCEPTANCE 5.35)"
         )
 
-    for switch in ENFORCE_SWITCHES:
-        if switch in document and not isinstance(document[switch], bool):
-            # A switch read as "is True": "false" or 1 would silently not enforce. Refuse it.
-            raise PolicyLayerError(
-                f"{switch} must be a boolean (true or false), not {document[switch]!r}"
-            )
-
-    if "goal_fit_actions" in document:
-        # DP-15: the classes Q1 may be asked about. A list of well-formed class names, nothing
-        # else; it only ever adds classes (merged by union), so an overlay may carry it.
-        listed = document["goal_fit_actions"]
-        if not isinstance(listed, list) or not all(valid_action_name(a) for a in listed):
-            raise PolicyLayerError(
-                f"goal_fit_actions must be a list of action class names like 'network.scan', "
-                f"not {listed!r}"
-            )
-
-    if layer == EMERGENCY_OVERLAY:
-        # Raises EmergencyOverlayError, which callers may want to catch
-        # separately from a malformed request.
-        validate_emergency_overlay(document)
+    _refuse_malformed(layer, document)
 
     if not scoped_to_engagement:
         # Checked after the validation above so a malformed request is still reported as one.
@@ -217,9 +198,41 @@ def publish_policy_layer(
             # count of its keys.
             "document": dict(document),
             "policy_version": row_id,
+            # null is "not looked at": the connection that writes a global layer does not read the
+            # registry, and is given no right to for the sake of a warning.
+            "unseen_data_classes": unseen_data_classes(
+                conn, document, engagement_id=engagement_id) if scoped_to_engagement else None,
         },
     )
     return row_id
+
+
+def _refuse_malformed(layer: str, document: Any) -> None:
+    """Raise unless this document may be published in this layer.
+
+    An overlay that would relax something is told so first, and by its own error
+    (``EmergencyOverlayError``, which callers may want to catch separately). Then the one form
+    (D69-GUARD V20): every fault the document has, in one error."""
+    if (layer == EMERGENCY_OVERLAY and isinstance(document, Mapping)
+            and isinstance(document.get("actions") or {}, Mapping)):
+        validate_emergency_overlay(document)
+    wrong = problems(document)
+    if wrong:
+        raise PolicyLayerError("this is no policy document: " + "; ".join(wrong))
+
+
+def unseen_data_classes(
+    conn: Connection, document: Mapping[str, Any], *, engagement_id: str
+) -> list[str]:
+    """The classes of ``data_deny`` that no metadata record of this engagement has ever had: a
+    warning that a name may be misspelled, and no reason to refuse."""
+    named = document.get("data_deny") or []
+    if not named:
+        return []
+    seen = conn.execute(text("SELECT DISTINCT unnest(data_class) FROM metadata_registry "
+                             "WHERE engagement_id = :eid"), {"eid": engagement_id}).scalars()
+    known = {class_key(one) for one in seen}
+    return [one for one in named if class_key(one) not in known]
 
 
 def deactivate_policy_layer(
@@ -320,6 +333,8 @@ def _combine(name: str, layers: list[PolicyLayer]) -> PolicyLayer:
         task_relation_enforce=any(layer.task_relation_enforce for layer in layers),
         goal_fit_enforce=any(layer.goal_fit_enforce for layer in layers),
         goal_fit_actions=frozenset().union(*(layer.goal_fit_actions for layer in layers)),
+        invalid=tuple(one for layer in layers for one in layer.invalid),
+        allow_lists=tuple(one for layer in layers for one in allow_lists_of(layer)),
     )
 
 
@@ -407,6 +422,11 @@ def max_applicable_layer_id(
     ).scalar_one()
 
 
+def _as_stored(document: Any) -> Any:
+    """The document to show. A row written past :func:`publish_policy_layer` may hold no object."""
+    return dict(document) if isinstance(document, Mapping) else document
+
+
 @dataclass(frozen=True)
 class EffectiveLayer:
     """One row that is currently in force, as the merge sees it.
@@ -429,6 +449,12 @@ class EffectiveLayer:
     published_by: str | None
     published_at: Any
     attribution_note: str | None = None
+    #: Retired, and in force here all the same: a global baseline this engagement froze with. It can
+    #: no longer be taken out of this engagement's policy; a new engagement does not have it.
+    retired: bool = False
+    #: Why the document is none (:func:`control_plane.policy.document.problems`): one such layer
+    #: makes every action here DENY.
+    problems: tuple[str, ...] = ()
 
     @property
     def is_global(self) -> bool:
@@ -442,11 +468,13 @@ class EffectiveLayer:
             "scope": self.scope,
             "engagement_id": self.engagement_id,
             "customer_id": self.customer_id,
-            "document": dict(self.document),
+            "document": _as_stored(self.document),
             "created_at": self.created_at,
             "published_by": self.published_by,
             "published_at": self.published_at,
             "attribution_note": self.attribution_note,
+            "retired": self.retired,
+            "problems": list(self.problems),
         }
 
 
@@ -483,7 +511,7 @@ def list_effective_policy_layers(
     """
     rows = _select_applicable(
         conn, engagement_id,
-        "id, layer, version, engagement_id, customer_id, document, created_at",
+        "id, layer, version, engagement_id, customer_id, document, created_at, active",
     )
     attribution = _publication_audit(conn, [row["id"] for row in rows])
 
@@ -506,7 +534,8 @@ def list_effective_policy_layers(
             id=row["id"], layer=row["layer"], version=row["version"],
             scope=CUSTOMER if is_customer else (GLOBAL if is_global else ENGAGEMENT),
             engagement_id=row["engagement_id"], customer_id=row["customer_id"],
-            document=row["document"] or {}, created_at=row["created_at"],
+            document=row["document"], created_at=row["created_at"],
+            retired=not row["active"], problems=problems(row["document"]),
             published_by=published["actor"] if published else None,
             published_at=published["ts"] if published else None,
             attribution_note=note,
@@ -577,7 +606,7 @@ class FrozenOutLayer:
     def as_dict(self) -> dict[str, Any]:
         return {
             "id": self.id, "layer": self.layer, "version": self.version,
-            "customer_id": self.customer_id, "document": dict(self.document),
+            "customer_id": self.customer_id, "document": _as_stored(self.document),
             "change": self.change, "still_applied": self.still_applied,
         }
 
@@ -629,7 +658,7 @@ def list_frozen_out_baseline_changes(
             continue
         out.append(FrozenOutLayer(
             id=row["id"], layer=row["layer"], version=row["version"],
-            customer_id=row["customer_id"], document=row["document"] or {},
+            customer_id=row["customer_id"], document=row["document"],
             change=change, still_applied=applied,
         ))
     return tuple(out)
@@ -654,15 +683,22 @@ def load_effective_policy(
     that ``intersect_allow`` exists to avoid, reached from the loading side.
     """
     rows = _select_applicable(conn, engagement_id, "id, layer, document")
-    return _merge_documents((row["layer"], row["document"]) for row in rows)
+    return _merge_documents((row["layer"], row["document"], row["id"]) for row in rows)
 
 
-def _merge_documents(documents: Iterable[tuple[str, Mapping[str, Any]]]) -> EffectivePolicy:
-    """The one place stored ``(layer, document)`` pairs become an :class:`EffectivePolicy`."""
+def _merge_documents(documents: Iterable[tuple]) -> EffectivePolicy:
+    """The one place stored documents become an :class:`EffectivePolicy`: ``(layer, document)``, or
+    ``(layer, document, id)`` so that one with a fault can be named."""
     grouped: dict[str, list[PolicyLayer]] = {name: [] for name in LAYER_ORDER}
-    for layer, document in documents:
+    for layer, document, *row_id in documents:
         if layer in grouped:
+            if document is None:
+                document = "null"  # a stored JSON null has a fault; it is not "no opinion"
             grouped[layer].append(PolicyLayer.from_document(layer, document))
+            read = grouped[layer][-1]
+            if read.invalid and row_id:
+                grouped[layer][-1] = replace(read, invalid=tuple(
+                    InvalidDocument(one.layer, row_id[0], one.problems) for one in read.invalid))
 
     return merge_policy(*(_combine(name, grouped[name]) for name in LAYER_ORDER))
 
@@ -678,7 +714,8 @@ def load_effective_policy_with(
     as the real load, the pairs are added to them, and the same merge runs -- so the answer is
     produced by the code that will produce it for real, not restated beside it. An emergency
     overlay is checked by the same tighten-only validation a publication applies (a document
-    that would be refused raises, rather than yielding a policy nobody could publish).
+    that would relax something raises, rather than yielding a policy nobody could publish). Any
+    other fault of a document is in the answer's ``invalid``, as it would be of a stored one.
     """
     pairs = list(extra)
     for layer, document in pairs:

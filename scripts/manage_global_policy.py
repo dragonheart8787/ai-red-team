@@ -34,6 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from control_plane.config import load_dotenv  # noqa: E402
+from control_plane.policy.document import problems  # noqa: E402
 from control_plane.policy.layers import (  # noqa: E402
     EMERGENCY_OVERLAY,
     EmergencyOverlayError,
@@ -75,6 +76,11 @@ def _list() -> int:
         customer = f"  customer={row['customer_id']}" if row["customer_id"] else ""
         print(f"id={row['id']} {row['layer']} v{row['version']}{customer}  "
               f"{json.dumps(row['document'], sort_keys=True)}")
+        wrong = problems(row["document"])
+        print("    valid" if not wrong else
+              "    NOT VALID: every action of the engagements it applies to is DENY")
+        for problem in wrong:
+            print(f"      {problem}")
     return 0
 
 
@@ -107,11 +113,30 @@ def _affected_classes(conn, document: dict) -> list[str]:
     return lines
 
 
+def _say_what_was_not_checked(document: dict) -> None:
+    if document.get("data_deny"):
+        print("warning: cannot check whether any asset was ever registered with these data "
+              f"classes: {', '.join(document['data_deny'])}. This connection does not read the "
+              "metadata registry; look for a misspelling.")
+
+
+def _once(pairs: list[tuple[str, object]]) -> dict:
+    """D69-GUARD V20h: JSON keeps the last of two equal keys, and a DENY under the first would be
+    gone before any check of the document could see it."""
+    for key, _ in pairs:
+        if sum(1 for other, _ in pairs if other == key) > 1:
+            raise PolicyLayerError(f"{key!r} is there more than once; only the last would count")
+    return dict(pairs)
+
+
 def _publish(args: argparse.Namespace) -> int:
-    if args.document_file:
-        document = json.loads(Path(args.document_file).read_text(encoding="utf-8"))
-    else:
-        document = json.loads(args.document)
+    text = (Path(args.document_file).read_text(encoding="utf-8") if args.document_file
+            else args.document)
+    try:
+        document = json.loads(text, object_pairs_hook=_once)
+    except PolicyLayerError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
     if args.dry_run:
         return _publish_dry_run(args, document)
     effect = (
@@ -136,6 +161,7 @@ def _publish(args: argparse.Namespace) -> int:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
     print(f"published layer id={layer_id}")
+    _say_what_was_not_checked(document)
     return 0
 
 
@@ -156,6 +182,7 @@ def _publish_dry_run(args: argparse.Namespace, document: dict) -> int:
     print(f"  document: {json.dumps(document, sort_keys=True)}")
     for line in affected:
         print(line)
+    _say_what_was_not_checked(document)
     print("Nothing was published, audited or changed.")
     return 0
 

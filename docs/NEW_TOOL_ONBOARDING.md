@@ -76,6 +76,24 @@ things; run either at any point to see what is left.
 
 ---
 
+### Taking an action out again
+
+A policy document takes the names of registered actions and no others, and the registry is
+`ADAPTERS` in `tool_gateway/registry.py`. So an action taken out of it turns every stored document
+that names it into one that is not valid, **and every engagement it applies to is then denied
+everything** (`policy_document_invalid`). Deal with the documents first:
+
+1. Look for the action in the active documents: `scripts/manage_global_policy.py list` for the global
+   ones, `scripts/policy_layers.py --engagement ENG-... --action <ns.verb>` for an engagement's own.
+   `actions` and `goal_fit_actions` are the two keys that hold actions.
+2. Publish what has to stay without the action, and then retire the old document. Retiring relaxes,
+   so a person decides it.
+3. An engagement that froze with a global baseline that names the action cannot have it taken out:
+   finish that engagement first, or make a new one.
+4. Only then take the action out of `ADAPTERS`.
+
+---
+
 ## 3. Sandbox and image staging
 
 Every item is a defect an earlier image shipped. The Dockerfile and build-script

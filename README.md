@@ -26,16 +26,15 @@ It is not:
 The ones to know first. All of them are listed, with how each was found, in the [threat
 model](docs/D69_GUARD_THREAT_MODEL.md).
 
-1. **Policy documents have no check of their form.** A misspelt key or `network.*: DENY` is published without a
-   word and denies nothing (V20).
-2. **`scope_deny` compares text, and `scope_allow` has no effect.** Denying a network does not deny the
-   addresses in it (V21, V22).
-3. **For a name or a URL, one refusal is not read by the policy.** A replaced Worker could get an action allowed
-   without naming its authorization; the target and the action were still inside the registered scope (V17).
-4. **A kill switch does not stop a container that is already running.** It runs on to its own limit, about 30
+1. **A kill switch does not stop a container that is already running.** It runs on to its own limit, about 30
    minutes at the most (V6).
-5. **Most tool output is not redacted before a model sees it.** Only `code.scan` and `code.secrets` redact
+2. **Most tool output is not redacted before a model sees it.** Only `code.scan` and `code.secrets` redact
    theirs (V11; found by reading, not tested).
+3. **A name can lead to a forbidden address.** The policy compares names and does not look them up, so a host
+   name that resolves to a denied or unregistered address is not stopped (V25; found by reading, not tested).
+4. **A DENY published while a proposal is being decided does not stop that proposal** (V15).
+5. **The policy's rate limit never counts up.** No program gives it the number of requests made (V3; found by
+   reading, not tested).
 
 ## Why
 
@@ -70,11 +69,12 @@ As of 2027-01-01:
 
 | Done | In progress | Not done |
 |---|---|---|
-| the control plane, sandbox and evidence store | the design of the repair for gaps 1 to 3; the code is not changed | the repairs themselves |
-| signed approvals, and running what was approved | | the other open gaps |
-| seven laboratory trials with real models ("shadows") | | any run on a real engagement |
+| the control plane, sandbox and evidence store | repairing the open gaps, one batch at a time | the gaps above and the others listed in the threat model |
+| signed approvals, and running what was approved | | any run on a real engagement |
+| seven laboratory trials with real models ("shadows") | | |
 | the findings report, in Chinese and English | | |
 | tests with a hostile planner | | |
+| the first repairs: the form of policy documents, allow and deny lists, the refusal for a name ([V17, V20 to V22](docs/D69_GUARD_THREAT_MODEL.md#repaired)) | | |
 
 What the trials showed, and what they did not, is in the [technical
 overview](docs/TECHNICAL_OVERVIEW.zh-TW.md#影子實驗結果) (Chinese). They were small, in one laboratory, and do not

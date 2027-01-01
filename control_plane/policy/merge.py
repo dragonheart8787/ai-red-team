@@ -50,6 +50,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from control_plane.policy.document import problems
+
 ALLOW = "ALLOW"
 DENY = "DENY"
 
@@ -104,6 +106,18 @@ def goal_fit_actions_of(value: Any) -> frozenset[str]:
 
 
 @dataclass(frozen=True)
+class InvalidDocument:
+    """A stored document that is not of the one form, and why (D69-GUARD V20)."""
+
+    layer: str
+    layer_id: int | None
+    problems: tuple[str, ...]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"layer": self.layer, "id": self.layer_id, "problems": list(self.problems)}
+
+
+@dataclass(frozen=True)
 class PolicyLayer:
     """One layer of the policy pack.
 
@@ -121,6 +135,10 @@ class PolicyLayer:
     goal_fit_enforce: bool = False
     #: DP-15: the action classes Q1 may be asked about. Union across layers; empty by default.
     goal_fit_actions: frozenset[str] = field(default_factory=frozenset)
+    #: The documents in it that :func:`problems` finds fault with. Any one is a DENY of everything.
+    invalid: tuple[InvalidDocument, ...] = ()
+    #: Every ``scope_allow`` folded into this one, as written: see :func:`allow_lists_of`.
+    allow_lists: tuple[frozenset[str], ...] = ()
 
     @classmethod
     def from_document(cls, name: str, document: Mapping[str, Any] | None) -> PolicyLayer:
@@ -130,7 +148,11 @@ class PolicyLayer:
         null is treated the same way: both mean "no opinion", and distinguishing
         them would be a distinction nobody writing a policy intends to draw.
         """
-        doc = document or {}
+        doc = {} if document is None else document
+        wrong = problems(doc)
+        if wrong:
+            # Nothing of it is read: what it meant to deny cannot be told, so everything is.
+            return cls(name=name, invalid=(InvalidDocument(name, None, wrong),))
 
         scope_allow: frozenset[str] | Sentinel = UNIVERSE
         if doc.get("scope_allow") is not None:
@@ -167,14 +189,17 @@ class EffectivePolicy:
     task_relation_enforce: bool = False
     goal_fit_enforce: bool = False
     goal_fit_actions: frozenset[str] = field(default_factory=frozenset)
+    invalid: tuple[InvalidDocument, ...] = ()
+    allow_lists: tuple[frozenset[str], ...] = ()
 
     def action_decision(self, action: str) -> str:
         """Resolve one action, including one never mentioned by any layer.
 
         An unmentioned action is DENY: fail-closed is the only safe reading of
-        silence in an authorization system (I10).
+        silence in an authorization system (I10). So is every action while a stored document
+        cannot be read, as the Rego has it.
         """
-        return self.actions.get(action, DENY)
+        return DENY if self.invalid else self.actions.get(action, DENY)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -254,6 +279,16 @@ def resolve_action(decisions: Sequence[str | Sentinel]) -> str:
     return DENY  # every layer INHERIT — fail closed
 
 
+def allow_lists_of(layer: PolicyLayer | EffectivePolicy) -> tuple[frozenset[str], ...]:
+    """Each ``scope_allow`` as its document has it: the target has to be in every one.
+
+    ``scope_allow`` itself is what is left of them as texts, and is for showing: a ``/8`` and a
+    ``/16`` inside it leave nothing."""
+    if layer.allow_lists or isinstance(layer.scope_allow, Sentinel):
+        return layer.allow_lists
+    return (layer.scope_allow,)
+
+
 def merge_policy(
     baseline_global: PolicyLayer,
     emergency_overlay: PolicyLayer,
@@ -288,4 +323,6 @@ def merge_policy(
         task_relation_enforce=any(layer.task_relation_enforce for layer in layers),
         goal_fit_enforce=any(layer.goal_fit_enforce for layer in layers),
         goal_fit_actions=frozenset().union(*(layer.goal_fit_actions for layer in layers)),
+        invalid=tuple(one for layer in layers for one in layer.invalid),
+        allow_lists=tuple(one for layer in layers for one in allow_lists_of(layer)),
     )

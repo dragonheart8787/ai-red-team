@@ -36,17 +36,27 @@ from control_plane.policy.layers import (  # noqa: E402
 from control_plane.state.db import engagement_scope  # noqa: E402
 
 
+def _actions(layer) -> dict:
+    """What the layer says of actions; a document that is none says nothing of any."""
+    return {} if layer.problems else (layer.document.get("actions") or {})
+
+
 def render(layers, policy, action: str | None, frozen_out=()) -> str:
     out: list[str] = []
+    faulty = [layer for layer in layers if layer.problems]
+    if faulty:
+        out.append(f"EVERY ACTION IS DENY: {len(faulty)} document(s) below are no policy document "
+                   "(reason code policy_document_invalid).")
+        if any(layer.retired for layer in faulty):
+            out.append("  One is a retired baseline this engagement froze with: no operation takes "
+                       "it out of this engagement. Create a new engagement.")
+        out.append("")
     actions = policy.as_dict()["actions"]
 
     if action:
         verdict = policy.action_decision(action)
         out.append(f"{action}: {verdict}")
-        mentioning = [
-            layer for layer in layers
-            if action in (layer.document.get("actions") or {})
-        ]
+        mentioning = [layer for layer in layers if action in _actions(layer)]
         if mentioning:
             out.append(
                 f"  decided by {len(mentioning)} of {len(layers)} active layer(s):"
@@ -72,7 +82,10 @@ def render(layers, policy, action: str | None, frozen_out=()) -> str:
             f"  [{marker}] id={layer.id} {layer.layer} v{layer.version}"
             + (f"  engagement_id={layer.engagement_id}" if layer.engagement_id else "")
             + (f"  customer_id={layer.customer_id}" if layer.scope == "customer" else "")
+            + ("  RETIRED since, still in force here (frozen)" if layer.retired else "")
         )
+        for problem in layer.problems:
+            out.append(f"              NOT VALID: {problem}")
         out.append(f"              {json.dumps(layer.document, sort_keys=True)}")
         if layer.published_by:
             out.append(

@@ -954,6 +954,11 @@ def _decide(run: _Run, proposal_id: str) -> ActionOutcome | object | None:
                     "resource_metadata": metadata.as_dict(),
                     "reviewer_opinion": opinion.as_dict(),
                     "engine_error": decision.engine_error,
+                    # Which stored document stands in the way of everything, and why (D69-GUARD
+                    # V20): what an operator needs to find it, and only when there is one.
+                    **({"invalid_policy_documents": [
+                        one.as_dict() for one in run.policy.invalid]}
+                       if run.policy.invalid else {}),
                 },
             )
     except stages.StageConflict:
@@ -1040,6 +1045,7 @@ def evaluate_policy(
         changes_state=side_effects.changes_state,
         capability_request=budget.as_dict(),
         plan_fit=plan_fit,
+        authorization_source=proposal.authorization.get("source"),
     )
     return evaluate(policy_input)
 
