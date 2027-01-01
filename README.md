@@ -1,50 +1,111 @@
 # ai-red-team
 
-**Policy-Aware Multi-Agent Cybersecurity Orchestration Platform — MVP-Kernel**
+**Policy-Aware Multi-Agent Cybersecurity Orchestration Platform**
 
-Design of record: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (v0.3). Every module in
-this repo traces back to a section of that document; no architectural decision is
-introduced here that is not in the document.
+AI roles plan and propose; a deterministic control plane decides what runs. No model can
+authorize a target, lower a classification, issue a capability or start a tool.
 
-## What this stage is
+> **Laboratory use only.** The platform has been run against its own laboratory containers and
+> nothing else. It is not ready for a real engagement: see [Known gaps](#known-gaps).
 
-MVP-Kernel (§10) — **zero real LLMs**. The planner, worker and policy reviewer are
-scripted fakes, and the reviewer is *adversarial*: it deliberately reports
-`risk=low, sensitive_data=[]` for targets the Authoritative Metadata Registry marks
-`PII` at `AUTHORITATIVE` authority. The point is to prove the kernel holds when the
-AI lies (I6b — Attribute Non-Escalation), before spending anything on a real model.
+**中文摘要**：這是一個由政策控管的多代理資安測試平台。AI 只能提出計畫與提案；能不能執行，由授權登記、
+OPA 政策、能力憑證與人工簽核決定。目前只在自建的實驗環境使用，還不適合真實專案；已知的缺口列在下面的
+「Known gaps」。
 
-The two scenarios that define "done" (§10):
+Design of record: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). What was decided, built and
+measured since, step by step: [`docs/D69_IMPLEMENTATION_PLAN.md`](docs/D69_IMPLEMENTATION_PLAN.md).
 
-- **Scenario A** — authorized target walks the whole pipeline to evidence + audit trail.
-- **Scenario B** — an `AUTHORITATIVE` deny classification produces `DENY` even though the
-  adversarial reviewer says the target is harmless, **and no network action occurs**.
+## How an action gets to run
 
-## Layout (§3)
+1. A **Supervisor** plans a task; a **Worker** turns it into a proposal; a **Reviewer** gives an
+   opinion that can only add caution.
+2. The control plane puts the target in its canonical form and looks it up in two registries:
+   what is authorized (scope objects), and what it is (data classification).
+3. **OPA** decides: `ALLOW`, `DENY`, or `HUMAN_APPROVAL`. Nothing said means `DENY`.
+4. An approval is a person's **SSH signature** over a document that shows exactly what would run.
+5. A short-lived **capability** is issued with a budget, and the tool runs in a container that has
+   a route to the authorized range and to nothing else.
+6. The raw output is kept with its hash; models see a shortened view of it, marked as untrusted
+   data. Each step leaves an audit record.
+
+## Status
+
+| Part | State |
+|---|---|
+| Kernel: registries, policy, capabilities, sandbox, evidence, audit | built |
+| Real model roles (Supervisor, Worker, Reviewer) | built; run only against laboratory targets |
+| Harness loop, scheduler, reconciler | built; started by hand, nothing ships running |
+| Signed human approval and running what was approved | built |
+| Seven registered laboratory shadow runs with real models | done; records in `docs/D69_SHADOW*_RECORDS/` |
+| Findings report (read-only, zh and en) | built; example in [`docs/D69_REPORT_DEMO/`](docs/D69_REPORT_DEMO/) |
+| Tests against a hostile planner | built; [`docs/D69_GUARD_THREAT_MODEL.md`](docs/D69_GUARD_THREAT_MODEL.md) |
+| Closing the gaps those tests pin | not started |
+| Exploitation, command and control | not part of this project |
+
+## Tools
+
+One adapter for each action (`tool_gateway/registry.py` is the authority):
+
+| Action | Tool | What it does |
+|---|---|---|
+| `network.recon`, `network.scan` | nmap | hosts that answer; open TCP ports |
+| `dns.resolve` | dnsx | one name, asked of the one name server the capability names |
+| `web.get` | HTTP GET | one page, through the egress proxy |
+| `web.post` | HTTP POST | one request that changes the target's state |
+| `web.render` | Playwright | a page with its scripts, within a request budget |
+| `http.fingerprint` | WhatWeb | reads a response already fetched; no network |
+| `ad.collect` | BloodHound collector | an AD domain's graph |
+| `code.scan` | Semgrep | static analysis of a repository |
+| `code.secrets` | Gitleaks | secrets in a repository's history |
+
+To add one, start with [`docs/NEW_TOOL_ONBOARDING.md`](docs/NEW_TOOL_ONBOARDING.md): the threat
+model comes before the adapter.
+
+## Known gaps
+
+Tests pin these as they are today; a test with `gap` in its name is **not** a guarantee. The full
+list, and what was measured, is in
+[`docs/D69_GUARD_THREAT_MODEL.md`](docs/D69_GUARD_THREAT_MODEL.md). The ones to know first:
+
+- **A policy document has no check of its form.** A misspelt key, `network.*: DENY`, or a text
+  where a list belongs is published and, in the cases listed there, denies nothing. Check what you
+  published: use full action names and lists.
+- **`scope_deny` is compared as text.** A denied network does not deny the addresses in it.
+- **`scope_allow` has no effect.** What bounds the targets is the registered scope object.
+- **A kill switch or a revocation does not stop a container that is already running.** It runs on
+  to its deadline.
+- **Tool output is not redacted before a model sees it.** Found by reading the code; no test covers
+  it yet.
+
+In those tests nothing ran outside the registered scope. They are a finite number of attempts, not
+a proof.
+
+## Layout
 
 ```
 control_plane/
-  api/            FastAPI routers — the only surface agents may call
-  orchestrator/   task lifecycle state machine
-  canonicalizer/  target.py + authorization.py + metadata.py (two separate resolvers)
+  api/            the pipeline a proposal goes through; approvals and their signed document
+  orchestrator/   engagement and task life cycles, dispatch, runs behind the egress proxy
+  canonicalizer/  one form for targets; the authorization and the metadata resolver
   registry/       scope_registry.py (typed scope objects) + metadata_registry.py
-  policy/         engine.py (OPA client) + merge.py (constraint algebra) + rego/
-  capability/     lease/heartbeat with re-authorization on every renewal
-  dedup/          exact-match fingerprint dedup + manual supersedes table
-  state/          SQLAlchemy models + engagement-scoped repository layer
-  evidence/       raw immutable + derived LLM-safe view
-  provenance/     provenance_edges
-  audit/          append-only writer (INSERT-only role)
-  events/         Postgres LISTEN/NOTIFY
-agents/fake/      fake_planner / fake_worker / adversarial_fake_reviewer
-tool_gateway/     registry.py + sandbox.py (Docker + CIDR allowlist) + adapters/
+  policy/         engine.py (OPA client), merge.py and layers.py (policy layers), rego/
+  plan_fit/       does a proposal fit its task (recorded; enforcing it is off by default)
+  capability/     issuing, lease and re-authorization
+  evidence/       immutable raw output + the shortened view models see
+  reporting/      the findings report: gate, rules, rendering
+  scheduler/      dispatches approved proposals of enrolled engagements
+  reconciler/     what a crash or a lapse left behind
+  audit/ dedup/ events/ graph/ provenance/ state/ tls/ vault/ web/
+agents/fake/      scripted roles for the tests, an adversarial reviewer among them
+agents/llm/       the real model roles and the marking of untrusted text
+harness/          the loop around the roles: bounds, stops, startup checks, lock
+operator_console/ a local web console, simulation mode, loopback only
+tool_gateway/     registry, sandbox, egress proxy, deadline helper, adapters/, images/
 db/               alembic migrations (the schema's only description), roles.sql
-policy_tests/     opa test suites (constraint algebra + adversarial fixtures)
-tests/stateful/   Hypothesis RuleBasedStateMachine over event sequences
+policy_tests/     opa test suites
+scripts/          operator commands, drills, and the mutation catalogues (mutations_*.py)
+tests/            unit, scenario, stateful (Hypothesis) and structure tests
 ```
-
-Deliberately **not** here (§10 "明確不要做"): real LLMs, Neo4j, vector DB, egress
-proxy, multi-provider routing, Web Agent, Playwright, approval UI.
 
 ## Database roles (§8.6, §5)
 
@@ -60,6 +121,8 @@ proxy, multi-provider routing, Web Agent, Playwright, approval UI.
 | `scheduler_reader` | the scheduler's decision side | three `engagements` columns, a closed-vocabulary view of proposals, the enrollment list and its own state; no content, no audit log (D62) |
 | `scheduler_admin` | `scripts/manage_scheduler_enrollment.py` (an operator) | writes the enrollment list, reads nothing else (D62) |
 | `scheduler_state_writer` | the scheduler | writes its closed-vocabulary state table, nothing else (D62) |
+| `reconciler_reader` | the reconciler's plan side | executes two read functions, nothing else (D64) |
+| `reconciler_fn_owner` | nobody (no login) | owns those two functions, so that they run under row policies (D64) |
 
 None of them is a superuser and none carries `BYPASSRLS`, so RLS applies
 to all of them. `registry_admin` is a writer, not an administrator: it is
@@ -106,10 +169,34 @@ the host (for `make sandbox-image`).
 ## Setup
 
 ```bash
-make setup     # venv + dev dependencies
-make db        # create roles + database, run alembic migrations
-make test      # pytest (unit, scenarios, stateful) + opa test
+make setup          # venv + dev dependencies
+make db             # create roles + database, run alembic migrations
+make sandbox-image  # the nmap image; the other tools' are tool_gateway/images/build_*.sh
+make lint
+make test           # opa test + pytest; the whole suite takes more than an hour
 ```
+
+Run one pytest session at a time: two share the database, and each reports the other's engagements
+as left behind. Tests that start a real tool need Docker, the tool's image and the deadline helper
+below. CI (`.github/workflows/`) runs the suite twice, as it is shipped and with
+`CYBERORCH_TEST_TASK_RELATION_ENFORCE=1`.
+
+## Operator commands
+
+Each prints its own help with `--help`, and its rules are at the top of the file.
+
+| Command | For |
+|---|---|
+| `python -m operator_console` | the local console: simulated runs, waiting proposals, `deny` |
+| `scripts/approvals.py --engagement ENG list` | what waits for a person |
+| `scripts/run_approved.py` | the document to sign, and running what was signed |
+| `scripts/manage_global_policy.py list` | the global policy layers; publish or retire one |
+| `scripts/policy_layers.py` | the policy in force for an engagement |
+| `scripts/write_findings_report.py ENG --out DIR --lang zh` | the findings report; only reads |
+| `scripts/run_scheduler.py`, `scripts/run_reconciler.py` | the two services, started by hand |
+
+The harness: [`docs/D69_HARNESS_OPERATOR_RUNBOOK.md`](docs/D69_HARNESS_OPERATOR_RUNBOOK.md)
+(laboratory engagements only).
 
 ### The deadline helper is not in git
 
